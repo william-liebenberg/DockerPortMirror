@@ -66,6 +66,10 @@ internal static class MirrorCommand
             HelpName = "path",
         };
         theme.AcceptExistingOnly();
+        var generateTheme = new Option<bool>("--generate-theme")
+        {
+            Description = "Write the default palette to theme.json in the current directory and exit without mirroring. Never overwrites an existing file.",
+        };
 
         var root = new RootCommand(
             $"{AppInfo.Name} mirrors the TCP ports published on a remote Docker host (reached through an SSH Docker context) " +
@@ -79,7 +83,13 @@ internal static class MirrorCommand
             noDashboard,
             config,
             theme,
+            generateTheme,
         };
+        root.Validators.Add(result =>
+        {
+            if (result.GetResult(generateTheme) is { Implicit: false } && result.GetResult(theme) is not null)
+                result.AddError("--generate-theme cannot be combined with --theme.");
+        });
 
         root.SetAction((parseResult, cancellationToken) => run(
             new MirrorCommandLine(
@@ -90,7 +100,8 @@ internal static class MirrorCommand
                 parseResult.GetValue(verbose),
                 parseResult.GetValue(config),
                 parseResult.GetValue(noDashboard),
-                parseResult.GetValue(theme)),
+                parseResult.GetValue(theme),
+                parseResult.GetValue(generateTheme)),
             cancellationToken));
 
         return root;

@@ -78,6 +78,37 @@ public sealed class MirrorCommandTests
     }
 
     [Fact]
+    public async Task Generate_theme_is_parsed_but_not_merged_into_configuration()
+    {
+        var (exitCode, commandLine, _, _) = await InvokeAsync("--generate-theme");
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(new MirrorCommandLine(GenerateTheme: true), commandLine);
+        Assert.Empty(commandLine!.ToConfiguration());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Generate_theme_and_theme_conflict_regardless_of_order(bool generateFirst)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var args = generateFirst ? new[] { "--generate-theme", "--theme", path } : ["--theme", path, "--generate-theme"];
+            var (exitCode, commandLine, _, error) = await InvokeAsync(args);
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Null(commandLine);
+            Assert.Contains("--generate-theme cannot be combined with --theme", error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Missing_theme_fails_without_running()
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.json");
@@ -91,6 +122,7 @@ public sealed class MirrorCommandTests
     [Theory]
     [InlineData("--poll", "0")]
     [InlineData("--poll", "abc")]
+    [InlineData("--generate-theme", "--poll", "abc")]
     [InlineData("--bind", "0.0.0.0")]
     [InlineData("--unknown")]
     [InlineData("--config", "no-such-file.json")]
@@ -110,7 +142,7 @@ public sealed class MirrorCommandTests
 
         Assert.Equal(0, exitCode);
         Assert.Null(commandLine);
-        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--theme", "--version" })
+        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--theme", "--generate-theme", "--version" })
             Assert.Contains(option, output, StringComparison.Ordinal);
     }
 }

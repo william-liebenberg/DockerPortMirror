@@ -10,7 +10,7 @@ internal sealed record DashboardTheme
     public static DashboardTheme Default { get; } = new();
 
     // Keep the neon foregrounds legible regardless of the terminal's default background.
-    public static Color Background { get; } = new(0, 0, 0);
+    public Color Background { get; init; } = new(0, 0, 0);
 
     public Color ConnectionBorder { get; init; } = new(0xB0, 0x60, 0xFF);
     public Color PortsBorder { get; init; } = new(0x00, 0xD9, 0xFF);
@@ -23,6 +23,27 @@ internal sealed record DashboardTheme
     public Color Error { get; init; } = new(0xFF, 0x52, 0x77);
     public Color FigletStart { get; init; } = new(0x80, 0x00, 0xFF);
     public Color FigletEnd { get; init; } = new(0xFF, 0x69, 0xB4);
+
+    public static void WriteDefault(Stream stream)
+    {
+        using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
+        writer.WriteStartObject();
+        WriteColor(nameof(Background), Default.Background);
+        WriteColor(nameof(ConnectionBorder), Default.ConnectionBorder);
+        WriteColor(nameof(PortsBorder), Default.PortsBorder);
+        WriteColor(nameof(LogBorder), Default.LogBorder);
+        WriteColor(nameof(Title), Default.Title);
+        WriteColor(nameof(Content), Default.Content);
+        WriteColor(nameof(Muted), Default.Muted);
+        WriteColor(nameof(Success), Default.Success);
+        WriteColor(nameof(Warning), Default.Warning);
+        WriteColor(nameof(Error), Default.Error);
+        WriteColor(nameof(FigletStart), Default.FigletStart);
+        WriteColor(nameof(FigletEnd), Default.FigletEnd);
+        writer.WriteEndObject();
+
+        void WriteColor(string name, Color color) => writer.WriteString(name, $"#{color.R:X2}{color.G:X2}{color.B:X2}");
+    }
 
     public static DashboardTheme Load(FileInfo? file)
     {
@@ -54,6 +75,7 @@ internal sealed record DashboardTheme
 
                 theme = name switch
                 {
+                    nameof(Background) => theme with { Background = ParseColor(file, name, property.Value) },
                     nameof(ConnectionBorder) => theme with { ConnectionBorder = ParseColor(file, name, property.Value) },
                     nameof(PortsBorder) => theme with { PortsBorder = ParseColor(file, name, property.Value) },
                     nameof(LogBorder) => theme with { LogBorder = ParseColor(file, name, property.Value) },
