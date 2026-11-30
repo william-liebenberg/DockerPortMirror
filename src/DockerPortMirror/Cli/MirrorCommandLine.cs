@@ -8,7 +8,9 @@ internal sealed record MirrorCommandLine(
     int? PollSeconds = null,
     bool Verbose = false,
     FileInfo? ConfigFile = null,
-    bool NoDashboard = false)
+    bool NoDashboard = false,
+    bool DryRun = false,
+    bool Json = false)
 {
     /// <summary>The given options as configuration keys of <see cref="MirrorOptions"/>.</summary>
     public IEnumerable<KeyValuePair<string, string?>> ToConfiguration()

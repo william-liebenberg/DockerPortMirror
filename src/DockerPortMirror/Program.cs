@@ -9,12 +9,15 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Spectre.Console;
 
-// Composition root: parse the command line, then run the mirror in the Generic Host.
+// Composition root: parse the command line, then preview once or run the mirror in the Generic Host.
 ConsoleOutput.Initialize();
 return await MirrorCommand.Create(RunAsync).Parse(args).InvokeAsync(MirrorCommand.InvocationConfiguration);
 
 static async Task<int> RunAsync(MirrorCommandLine commandLine, CancellationToken cancellationToken)
 {
+    if (commandLine.DryRun)
+        return await MirrorPreview.RunAsync(commandLine, Console.Out, Console.Error, cancellationToken);
+
     try
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings

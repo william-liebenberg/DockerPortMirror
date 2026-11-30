@@ -60,11 +60,25 @@ public sealed class MirrorCommandTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Preview_flags_are_invocation_only(bool json)
+    {
+        var (exitCode, commandLine, _, _) = await InvokeAsync(json ? ["--json", "--dry-run"] : ["--dry-run"]);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(new MirrorCommandLine(DryRun: true, Json: json), commandLine);
+        Assert.Empty(commandLine!.ToConfiguration());
+    }
+
+    [Theory]
     [InlineData("--poll", "0")]
     [InlineData("--poll", "abc")]
     [InlineData("--bind", "0.0.0.0")]
     [InlineData("--unknown")]
     [InlineData("--config", "no-such-file.json")]
+    [InlineData("--json")]
+    [InlineData("--json", "--dry-run", "false")]
     public async Task Invalid_options_fail_without_running(params string[] args)
     {
         var (exitCode, commandLine, _, error) = await InvokeAsync(args);
@@ -81,7 +95,7 @@ public sealed class MirrorCommandTests
 
         Assert.Equal(0, exitCode);
         Assert.Null(commandLine);
-        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--version" })
+        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--dry-run", "--json", "--version" })
             Assert.Contains(option, output, StringComparison.Ordinal);
     }
 }

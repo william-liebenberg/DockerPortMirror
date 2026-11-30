@@ -60,6 +60,14 @@ internal static class MirrorCommand
             HelpName = "path",
         };
         config.AcceptExistingOnly();
+        var dryRun = new Option<bool>("--dry-run")
+        {
+            Description = "Show the planned tunnels once without opening any local forwards.",
+        };
+        var json = new Option<bool>("--json")
+        {
+            Description = "Write the tunnel plan as JSON. Requires --dry-run.",
+        };
 
         var root = new RootCommand(
             $"{AppInfo.Name} mirrors the TCP ports published on a remote Docker host (reached through an SSH Docker context) " +
@@ -72,7 +80,19 @@ internal static class MirrorCommand
             verbose,
             noDashboard,
             config,
+            dryRun,
+            json,
         };
+        root.Validators.Add(result =>
+        {
+            var jsonResult = result.GetResult(json);
+            var dryRunResult = result.GetResult(dryRun);
+            if (jsonResult is not null && !jsonResult.Errors.Any() && jsonResult.GetValueOrDefault<bool>()
+                && (dryRunResult is null || (!dryRunResult.Errors.Any() && !dryRunResult.GetValueOrDefault<bool>())))
+            {
+                result.AddError("--json requires --dry-run.");
+            }
+        });
 
         root.SetAction((parseResult, cancellationToken) => run(
             new MirrorCommandLine(
@@ -82,7 +102,9 @@ internal static class MirrorCommand
                 parseResult.GetValue(poll),
                 parseResult.GetValue(verbose),
                 parseResult.GetValue(config),
-                parseResult.GetValue(noDashboard)),
+                parseResult.GetValue(noDashboard),
+                parseResult.GetValue(dryRun),
+                parseResult.GetValue(json)),
             cancellationToken));
 
         return root;

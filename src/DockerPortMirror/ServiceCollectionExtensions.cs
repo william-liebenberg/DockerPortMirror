@@ -11,17 +11,22 @@ namespace DockerPortMirror;
 
 internal static class ServiceCollectionExtensions
 {
+    /// <summary>Registers the shared configuration and discovery services without any tunnel or hosted services.</summary>
+    public static OptionsBuilder<MirrorOptions> AddMirrorDiscovery(this IServiceCollection services, IConfiguration configuration)
+    {
+        var options = services.AddOptions<MirrorOptions>().Bind(configuration);
+        services.AddSingleton<IValidateOptions<MirrorOptions>, MirrorOptionsValidator>();
+        services.AddProcesses();
+        services.AddSingleton<DockerContextResolver>();
+        services.AddSingleton<IPublishedPortSource, DockerCliPortSource>();
+        return options;
+    }
+
     /// <summary>Registers the whole tool. A new port source or transport replaces one registration here.</summary>
     public static IServiceCollection AddDockerPortMirror(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<MirrorOptions>().Bind(configuration).ValidateOnStart();
-        services.AddSingleton<IValidateOptions<MirrorOptions>, MirrorOptionsValidator>();
+        services.AddMirrorDiscovery(configuration).ValidateOnStart();
         services.AddSingleton(TimeProvider.System);
-
-        services.AddProcesses();
-
-        services.AddSingleton<DockerContextResolver>();
-        services.AddSingleton<IPublishedPortSource, DockerCliPortSource>();
         services.AddSingleton<ITunnelFactory, OpenSshTunnelFactory>();
 
         services.AddSingleton<MirrorStatus>();
