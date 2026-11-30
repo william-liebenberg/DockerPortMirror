@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using DockerPortMirror;
 using DockerPortMirror.Cli;
 using DockerPortMirror.Dashboard;
@@ -16,7 +17,19 @@ return await MirrorCommand.Create(RunAsync).Parse(args).InvokeAsync(MirrorComman
 static async Task<int> RunAsync(MirrorCommandLine commandLine, CancellationToken cancellationToken)
 {
     if (commandLine.DryRun)
-        return await MirrorPreview.RunAsync(commandLine, Console.Out, Console.Error, cancellationToken);
+    {
+        // Without a Generic Host, handle termination here so discovery can stop its child process tree.
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        void CancelPreview(PosixSignalContext context)
+        {
+            context.Cancel = true;
+            cancellation.Cancel();
+        }
+
+        using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, CancelPreview);
+        using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, CancelPreview);
+        return await MirrorPreview.RunAsync(commandLine, Console.Out, Console.Error, cancellation.Token);
+    }
 
     try
     {

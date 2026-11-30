@@ -148,7 +148,16 @@ SSH target: me@dockerhost
 For scripts, run `dockerportmirror --context remote --dry-run --json`. Stdout contains one JSON document:
 
 ```json
-{"context":"remote","sshTarget":"me@dockerhost","tunnels":[{"localBind":"127.0.0.1:8080","remoteAddress":"127.0.0.1:8080"}]}
+{
+  "context": "remote",
+  "sshTarget": "me@dockerhost",
+  "tunnels": [
+    {
+      "localBind": "127.0.0.1:8080",
+      "remoteAddress": "127.0.0.1:8080"
+    }
+  ]
+}
 ```
 
 `context` and `sshTarget` are strings. `sshTarget` is the exact destination passed to OpenSSH for forwarding.

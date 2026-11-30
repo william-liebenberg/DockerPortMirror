@@ -41,6 +41,7 @@ internal sealed class MirrorPreview
         string plan;
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var configuration = new ConfigurationManager();
             configuration.AddMirrorConfiguration(commandLine);
             verbose = configuration.GetValue<bool>(nameof(MirrorOptions.Verbose));
@@ -51,9 +52,18 @@ internal sealed class MirrorPreview
             services.AddSingleton<MirrorPreview>();
             configureServices?.Invoke(services);
 
-            await using var provider = services.BuildServiceProvider();
-            var preview = provider.GetRequiredService<MirrorPreview>();
-            plan = await preview.CreatePlanAsync(commandLine.Json, cancellationToken).ConfigureAwait(false);
+            await using (var provider = services.BuildServiceProvider())
+            {
+                var preview = provider.GetRequiredService<MirrorPreview>();
+                plan = await preview.CreatePlanAsync(commandLine.Json, cancellationToken).ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await error.WriteLineAsync("ERROR: Preview cancelled.").ConfigureAwait(false);
+            return 1;
         }
         catch (OptionsValidationException ex)
         {
