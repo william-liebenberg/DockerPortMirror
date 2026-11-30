@@ -20,21 +20,23 @@ internal sealed class DashboardService : BackgroundService
     private readonly DashboardLog _log;
     private readonly MirrorOptions _options;
     private readonly TimeProvider _timeProvider;
+    private readonly DashboardTheme _theme;
     private readonly IAnsiConsole _console;
 
-    public DashboardService(MirrorStatus status, DashboardLog log, IOptions<MirrorOptions> options, TimeProvider timeProvider)
-        : this(status, log, options, timeProvider, AnsiConsole.Console)
+    public DashboardService(MirrorStatus status, DashboardLog log, IOptions<MirrorOptions> options, TimeProvider timeProvider, DashboardTheme theme)
+        : this(status, log, options, timeProvider, theme, AnsiConsole.Console)
     {
     }
 
     /// <summary>Draws on <paramref name="console"/> instead of the terminal (for tests).</summary>
-    internal DashboardService(MirrorStatus status, DashboardLog log, IOptions<MirrorOptions> options, TimeProvider timeProvider, IAnsiConsole console)
+    internal DashboardService(MirrorStatus status, DashboardLog log, IOptions<MirrorOptions> options, TimeProvider timeProvider, DashboardTheme theme, IAnsiConsole console)
     {
         ArgumentNullException.ThrowIfNull(options);
         _status = status;
         _log = log;
         _options = options.Value;
         _timeProvider = timeProvider;
+        _theme = theme;
         _console = console;
     }
 
@@ -66,5 +68,5 @@ internal sealed class DashboardService : BackgroundService
     }
 
     private IRenderable Render() =>
-        DashboardView.Render(_options, _status.Snapshot(), _log.Lines(), _timeProvider.GetUtcNow(), _console.Profile);
+        DashboardView.Render(_options, _status.Snapshot(), _log.Lines(), _timeProvider.GetUtcNow(), _console.Profile, _theme);
 }

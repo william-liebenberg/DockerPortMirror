@@ -1,0 +1,103 @@
+using DockerPortMirror.Dashboard;
+using Spectre.Console;
+
+namespace DockerPortMirror.Tests.Dashboard;
+
+public sealed class DashboardThemeTests
+{
+    [Fact]
+    public void Default_and_empty_object_use_the_neon_palette()
+    {
+        var theme = DashboardTheme.Load(null);
+        Assert.Equal(new Color(176, 96, 255), theme.ConnectionBorder);
+        Assert.Equal(new Color(0, 217, 255), theme.PortsBorder);
+        Assert.Equal(new Color(255, 105, 180), theme.LogBorder);
+        Assert.Equal(new Color(255, 179, 240), theme.Title);
+        Assert.Equal(new Color(242, 233, 255), theme.Content);
+        Assert.Equal(new Color(169, 155, 194), theme.Muted);
+        Assert.Equal(new Color(0, 255, 156), theme.Success);
+        Assert.Equal(new Color(255, 209, 102), theme.Warning);
+        Assert.Equal(new Color(255, 82, 119), theme.Error);
+        Assert.Equal(new Color(128, 0, 255), theme.FigletStart);
+        Assert.Equal(new Color(255, 105, 180), theme.FigletEnd);
+        Assert.Equal(theme, LoadJson("{}"));
+    }
+
+    [Fact]
+    public void Relative_file_can_override_only_some_colors()
+    {
+        var path = Path.GetRelativePath(Environment.CurrentDirectory, Path.GetTempFileName());
+        try
+        {
+            File.WriteAllText(path, """{"Title":"#AbCdEf","FigletEnd":"#001234"}""");
+            Assert.Equal(DashboardTheme.Default with { Title = new Color(171, 205, 239), FigletEnd = new Color(0, 18, 52) },
+                DashboardTheme.Load(new FileInfo(path)));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("{", "Malformed JSON")]
+    [InlineData("[]", "Expected a JSON object")]
+    [InlineData("null", "Expected a JSON object")]
+    [InlineData("""{"Other":"#123456"}""", "Unknown property 'Other'")]
+    [InlineData("""{"Title":null}""", "Property 'Title'")]
+    [InlineData("""{"Title":123456}""", "Property 'Title'")]
+    [InlineData("""{"Title":{}}""", "Property 'Title'")]
+    [InlineData("""{"Title":"blue"}""", "Property 'Title'")]
+    [InlineData("""{"Title":"#GGGGGG"}""", "Property 'Title'")]
+    [InlineData("""{"Title":"#12345678"}""", "Property 'Title'")]
+    [InlineData("""{"Title":"#12345\u0000"}""", "Property 'Title'")]
+    public void Invalid_file_contents_name_the_file_and_problem(string json, string message)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, json);
+            AssertLoadError(path, message);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Missing_or_unreadable_file_names_the_path()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            AssertLoadError(Path.Combine(directory.FullName, "missing.json"), "Could not read file");
+            AssertLoadError(directory.FullName, "Could not read file");
+        }
+        finally
+        {
+            directory.Delete();
+        }
+    }
+
+    private static void AssertLoadError(string path, string message)
+    {
+        var error = Assert.Throws<DockerPortMirrorException>(() => DashboardTheme.Load(new FileInfo(path)));
+        Assert.Contains(path, error.Message, StringComparison.Ordinal);
+        Assert.Contains(message, error.Message, StringComparison.Ordinal);
+    }
+
+    private static DashboardTheme LoadJson(string json)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, json);
+            return DashboardTheme.Load(new FileInfo(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}
