@@ -19,6 +19,7 @@ internal enum PortState
 /// <param name="State">Whether the tunnel is open or waits for a retry.</param>
 /// <param name="Reason">Why the last attempt failed, while retrying.</param>
 /// <param name="RetryAt">When the next attempt is due, while retrying.</param>
+/// <param name="MappedRemotePort">The destination port when it differs from <paramref name="LocalPort"/>; otherwise null.</param>
 internal sealed record PortStatus(
     int LocalPort,
     string Container,
@@ -26,7 +27,8 @@ internal sealed record PortStatus(
     string Via,
     PortState State,
     string? Reason,
-    DateTimeOffset? RetryAt);
+    DateTimeOffset? RetryAt,
+    int? MappedRemotePort = null);
 
 /// <summary>What the dashboard shows, at one moment.</summary>
 /// <param name="Endpoint">The resolved Docker context; <c>null</c> until it is resolved.</param>

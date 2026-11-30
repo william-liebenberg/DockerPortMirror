@@ -156,10 +156,16 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
                 break;
 
             remaining--;
+            var remote = OneLine(port.Remote);
+            // Remote endpoints are numeric ASCII. Budget each folded line before adding failure details.
+            var remoteLines = (remote.Length + width - 1) / width;
+            var showRemote = compact && port.MappedRemotePort is not null && remoteLines <= remaining - reserved;
+            if (showRemote)
+                remaining -= remoteLines;
             var detail = remaining > reserved ? FailureReason(port) : null;
             if (detail is not null)
                 remaining--;
-            visible.Add(new PortRow(port, ContainerName(port), $"localhost:{port.LocalPort}", OneLine(port.Remote), detail));
+            visible.Add(new PortRow(port, ContainerName(port), $"localhost:{port.LocalPort}", remote, showRemote, detail));
         }
 
         var lines = new List<IRenderable>();
@@ -195,6 +201,8 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
                     ? CompactPortLine(row, container, now, width, symbols)
                     : Columns(container, row.Local, row.Remote, StatusText(row.Port, now, symbols, statusWidth),
                         row.Container == "-" ? theme.Muted : null, StatusColor(row.Port)));
+                if (row.ShowRemote)
+                    lines.Add(WrappedText(row.Remote, theme.Muted));
                 if (row.Detail is { } detail)
                     lines.Add(Line([new($"{symbols.FailureDetail} {detail}", theme.Error)], width, symbols));
             }
@@ -218,10 +226,15 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
     {
         var port = row.Port;
         var local = (width >= MinimumPortTableWidth ? row.Local : port.LocalPort.ToString(CultureInfo.InvariantCulture)) + " ";
+        var pair = port.MappedRemotePort is { } remotePort && !row.ShowRemote;
+        if (pair)
+            local = FormattableString.Invariant($"{port.LocalPort}>{port.MappedRemotePort} ");
         var available = width - local.Length;
-        // Reserve a short name prefix and use a shorter state or countdown if the full label would crowd it out.
-        var nameReserve = name.Length == 0 ? 0 : 1 + Math.Min(4, CellWidth(name));
+        // With a port pair, prioritize the state over the name if only the short summary fits.
+        var nameReserve = pair || name.Length == 0 ? 0 : 1 + Math.Min(4, CellWidth(name));
         var status = StatusText(port, now, symbols, available - nameReserve);
+        if (pair && port.State == PortState.Open && CellWidth(status) > available)
+            status = "open";
         var remaining = available - CellWidth(status);
         if (name.Length > 0)
         {
@@ -395,7 +408,7 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
 
     private readonly record struct Part(string Text, Color? Color = null, bool Flexible = false);
 
-    private sealed record PortRow(PortStatus Port, string Container, string Local, string Remote, string? Detail);
+    private sealed record PortRow(PortStatus Port, string Container, string Local, string Remote, bool ShowRemote, string? Detail);
 
     private sealed record Symbols(string Ok, string Failed, string FailureDetail, string Ellipsis);
 }
