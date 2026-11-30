@@ -54,13 +54,39 @@ public sealed class DashboardViewTests
     [Fact]
     public void Banner_uses_multiple_foreground_colors()
     {
+        using var console = new TestConsole().Width(120).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
+        console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, [], Now, console.Profile));
+
+        string[] expected = ["128;0;255", "153;21;240", "179;42;225", "204;63;210", "230;84;195", "255;105;180"];
+        var banner = BannerRows(console);
+        Assert.Equal(expected.Length, banner.Length);
+        for (var row = 0; row < banner.Length; row++)
+        {
+            var colors = Regex.Matches(banner[row], @"\x1b\[38;2;(\d+;\d+;\d+)m")
+                .Select(match => match.Groups[1].Value).Distinct();
+            Assert.Equal(expected[row], Assert.Single(colors));
+        }
+    }
+
+    [Fact]
+    public void Banner_uses_standard_foreground_colors_on_limited_color_terminals()
+    {
         using var console = new TestConsole().Width(120).Colors(ColorSystem.Standard).EmitAnsiSequences();
         console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, [], Now, console.Profile));
-        var headerIndex = Array.FindIndex(console.Lines.ToArray(), line => line.Contains(AppInfo.Name, StringComparison.Ordinal));
+
+        Assert.All(BannerRows(console), row =>
+        {
+            Assert.Matches(@"\x1b\[(?:3[0-7]|9[0-7])m", row);
+            Assert.DoesNotContain("\x1b[38;", row, StringComparison.Ordinal);
+        });
+    }
+
+    private static string[] BannerRows(TestConsole console)
+    {
+        var lines = console.Lines.ToArray();
+        var headerIndex = IndexOf(lines, AppInfo.Name);
         Assert.True(headerIndex > 0);
-        var banner = string.Join('\n', console.Lines.Take(headerIndex));
-        var colors = Regex.Matches(banner, @"\x1b\[(?:3[0-7]|9[0-7])m").Select(match => match.Value).Distinct();
-        Assert.True(colors.Count() >= 4, banner);
+        return lines[..headerIndex];
     }
 
     [Theory]

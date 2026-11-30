@@ -38,7 +38,7 @@ internal static class DashboardView
         var symbols = profile.Capabilities.Unicode ? UnicodeSymbols : FallbackSymbols;
         var width = Math.Max(profile.Width, MinimumWidth);
         var inner = width - PanelWidthOverhead;
-        var banner = new RainbowBanner();
+        var banner = new GradientBanner();
         var header = Header(options, snapshot, inner, symbols);
 
         // One line stays free when possible, so the live region never scrolls the terminal.

@@ -71,10 +71,11 @@ docker context use remote
 dockerportmirror
 ```
 
-In a terminal it shows a live dashboard topped by a rainbow DockerPortMirror figlet (monochrome on terminals
-without color). Below the connection panel, the full-width Mirrored ports panel is followed by the full-width Log
-panel at every terminal width. The ports heading always shows the total count, and a note shows how many port rows
-did not fit. Widen the terminal to see more of each line, or make it taller to see more port rows and recent logs.
+In a terminal it shows a live dashboard topped by a DockerPortMirror figlet with a purple-to-pink gradient
+(monochrome on terminals without color). Below the connection panel, the full-width Mirrored ports panel is followed
+by the full-width Log panel at every terminal width. The ports heading always shows the total count, and a note
+shows how many port rows did not fit. Widen the terminal to see more of each line, or make it taller to see more
+port rows and recent logs.
 Very short terminals can still cut off the bottom of the dashboard.
 Use `dockerportmirror --no-dashboard` to print one line per event instead.
 The panels are shown below without the banner.
