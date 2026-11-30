@@ -1,10 +1,94 @@
 using System.Diagnostics;
 using DockerPortMirror.Cli;
+using DockerPortMirror.Dashboard;
 
 namespace DockerPortMirror.Tests.Cli;
 
 public sealed class ThemeStartupTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Generate_theme_writes_the_default_and_exits_without_mirroring(bool withConfig)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var args = new List<string> { "--generate-theme" };
+            if (withConfig)
+            {
+                File.WriteAllText(Path.Combine(directory.FullName, "config.json"), "not JSON");
+                args.AddRange(["--config", "config.json", "--context", "unused", "--no-dashboard"]);
+            }
+
+            var (exitCode, output, error) = await RunAsync(directory, [.. args]);
+
+            Assert.Equal(0, exitCode);
+            Assert.Empty(output);
+            Assert.Empty(error);
+            var path = Path.Combine(directory.FullName, "theme.json");
+            Assert.True(File.Exists(path));
+            Assert.Equal(DashboardTheme.Default, DashboardTheme.Load(new FileInfo(path)));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Generate_theme_reports_file_creation_failure_without_changing_destination(bool isDirectory)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "theme.json");
+            const string existingTheme = """{"Background":"#123456"}""";
+            if (isDirectory)
+                Directory.CreateDirectory(path);
+            else
+                File.WriteAllText(path, existingTheme);
+
+            var (exitCode, output, error) = await RunAsync(directory, "--generate-theme");
+
+            Assert.Equal(1, exitCode);
+            Assert.Empty(output);
+            var prefix = $"ERROR: Could not generate dashboard theme '{path}'. ";
+            Assert.StartsWith(prefix, error, StringComparison.Ordinal);
+            Assert.NotEmpty(error[prefix.Length..].Trim());
+            if (isDirectory)
+                Assert.Empty(Directory.EnumerateFileSystemEntries(path));
+            else
+                Assert.Equal(existingTheme, File.ReadAllText(path));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Conflicting_theme_options_do_not_generate_a_file()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            File.WriteAllText(Path.Combine(directory.FullName, "custom.json"), "{}");
+
+            var (exitCode, _, error) = await RunAsync(directory, "--generate-theme", "--theme", "custom.json");
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("--generate-theme cannot be combined with --theme", error, StringComparison.Ordinal);
+            Assert.False(File.Exists(Path.Combine(directory.FullName, "theme.json")));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(false, "{", "Malformed JSON")]
     [InlineData(true, """{"Title":"red"}""", "Property 'Title'")]
@@ -12,7 +96,6 @@ public sealed class ThemeStartupTests
     [InlineData(true, """{"\uDC00":"#123456"}""", "A property name contains invalid Unicode")]
     public async Task Invalid_theme_is_reported_before_configuration_or_mirroring(bool noDashboard, string json, string message)
     {
-        var token = TestContext.Current.CancellationToken;
         var directory = Directory.CreateTempSubdirectory();
         try
         {
@@ -21,26 +104,14 @@ public sealed class ThemeStartupTests
             File.WriteAllText(theme, json);
             File.WriteAllText(config, "not JSON");
 
-            var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-            {
-                WorkingDirectory = directory.FullName,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            };
-            foreach (var argument in new[] { typeof(MirrorCommand).Assembly.Location, "--theme", "theme.json", "--config", "config.json" })
-                startInfo.ArgumentList.Add(argument);
+            var args = new List<string> { "--theme", "theme.json", "--config", "config.json" };
             if (noDashboard)
-                startInfo.ArgumentList.Add("--no-dashboard");
+                args.Add("--no-dashboard");
 
-            using var process = Process.Start(startInfo)!;
-            var stdout = process.StandardOutput.ReadToEndAsync(token);
-            var stderr = process.StandardError.ReadToEndAsync(token);
-            await process.WaitForExitAsync(token);
+            var (exitCode, output, error) = await RunAsync(directory, [.. args]);
 
-            Assert.Equal(1, process.ExitCode);
-            Assert.Empty(await stdout);
-            var error = await stderr;
+            Assert.Equal(1, exitCode);
+            Assert.Empty(output);
             Assert.Contains("Invalid dashboard theme", error, StringComparison.Ordinal);
             Assert.Contains(theme, error, StringComparison.Ordinal);
             Assert.Contains(message, error, StringComparison.Ordinal);
@@ -48,6 +119,39 @@ public sealed class ThemeStartupTests
         finally
         {
             directory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task<(int ExitCode, string Output, string Error)> RunAsync(DirectoryInfo directory, params string[] args)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            WorkingDirectory = directory.FullName,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        startInfo.ArgumentList.Add(typeof(MirrorCommand).Assembly.Location);
+        foreach (var argument in args)
+            startInfo.ArgumentList.Add(argument);
+
+        using var process = Process.Start(startInfo)!;
+        var stdout = process.StandardOutput.ReadToEndAsync(token);
+        var stderr = process.StandardError.ReadToEndAsync(token);
+        try
+        {
+            await process.WaitForExitAsync(token);
+            return (process.ExitCode, await stdout, await stderr);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(CancellationToken.None);
+            throw;
         }
     }
 }

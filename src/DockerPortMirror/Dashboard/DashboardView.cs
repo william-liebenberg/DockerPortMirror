@@ -51,7 +51,7 @@ internal sealed class DashboardView(DashboardTheme theme)
         var portsLines = Math.Max(1, available - 2 * PanelHeightOverhead - reservedLogLines);
         var ports = Ports(snapshot, now, portsLines, inner, symbols);
         var logLines = Math.Max(MinimumLogLines, available - HeightOf(ports, renderOptions, width) - PanelHeightOverhead);
-        return new DashboardSurface(new Rows(banner, header, ports, Log(log, logLines, inner, symbols)));
+        return new DashboardSurface(new Rows(banner, header, ports, Log(log, logLines, inner, symbols)), theme.Background);
     }
 
     private Panel Header(MirrorOptions options, MirrorSnapshot snapshot, int width, Symbols symbols)

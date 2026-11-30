@@ -4,7 +4,7 @@ using Spectre.Console.Rendering;
 namespace DockerPortMirror.Dashboard;
 
 /// <summary>Applies a background to the dashboard without changing its layout or the terminal's defaults.</summary>
-internal sealed class DashboardSurface(IRenderable content) : Renderable
+internal sealed class DashboardSurface(IRenderable content, Color background) : Renderable
 {
     protected override Measurement Measure(RenderOptions options, int maxWidth) => content.Measure(options, maxWidth);
 
@@ -19,7 +19,7 @@ internal sealed class DashboardSurface(IRenderable content) : Renderable
             }
 
             var style = segment.Style;
-            yield return new Segment(segment.Text, new Style(style.Foreground, DashboardTheme.Background, style.Decoration));
+            yield return new Segment(segment.Text, new Style(style.Foreground, background, style.Decoration));
         }
     }
 }

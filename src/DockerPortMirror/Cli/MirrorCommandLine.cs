@@ -9,7 +9,8 @@ internal sealed record MirrorCommandLine(
     bool Verbose = false,
     FileInfo? ConfigFile = null,
     bool NoDashboard = false,
-    FileInfo? ThemeFile = null)
+    FileInfo? ThemeFile = null,
+    bool GenerateTheme = false)
 {
     /// <summary>The given options as configuration keys of <see cref="MirrorOptions"/>.</summary>
     public IEnumerable<KeyValuePair<string, string?>> ToConfiguration()

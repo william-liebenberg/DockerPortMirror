@@ -82,18 +82,21 @@ public sealed class DashboardViewTests
         Assert.DoesNotContain("48;2;", console.Output, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Every_dashboard_cell_has_a_background_independent_of_the_terminal_theme()
+    [Theory]
+    [InlineData(false, 0, 0, 0)]
+    [InlineData(true, 12, 34, 56)]
+    public void Every_dashboard_cell_has_a_background_independent_of_the_terminal_theme(bool custom, byte red, byte green, byte blue)
     {
         using var console = new TestConsole().Width(90).Height(30).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
         var snapshot = new MirrorSnapshot(Endpoint, true, null, [Open(5432, "postgres")]);
-        console.Write(DashboardView.Render(new MirrorOptions(), snapshot, [Line("Info")], Now, console.Profile));
+        var theme = custom ? DashboardTheme.Default with { Background = new Color(red, green, blue) } : null;
+        console.Write(DashboardView.Render(new MirrorOptions(), snapshot, [Line("Info")], Now, console.Profile, theme));
 
         var rows = console.Lines.Where(line => line.Length > 0).ToArray();
         Assert.NotEmpty(rows);
-        // Removing the black-backed runs and the resets should leave no dashboard cells that would
+        // Removing the background-colored runs and the resets should leave no dashboard cells that would
         // inherit the host's background, whether the host uses a light or a dark theme.
-        const string paintedRunOrReset = @"\x1b\[(?:(?:38;2;\d+;\d+;\d+;)?48;2;0;0;0m[^\x1b]*|0m)";
+        var paintedRunOrReset = $@"\x1b\[(?:(?:38;2;\d+;\d+;\d+;)?48;2;{red};{green};{blue}m[^\x1b]*|0m)";
         Assert.All(rows, row => Assert.Empty(Regex.Replace(row, paintedRunOrReset, "")));
     }
 
@@ -104,6 +107,7 @@ public sealed class DashboardViewTests
     {
         var theme = custom ? new DashboardTheme
         {
+            Background = new Color(34, 35, 36),
             ConnectionBorder = new Color(1, 2, 3),
             PortsBorder = new Color(4, 5, 6),
             LogBorder = new Color(7, 8, 9),
@@ -129,8 +133,8 @@ public sealed class DashboardViewTests
         console.Write(DashboardView.Render(new MirrorOptions(), snapshot, log, Now, console.Profile, custom ? theme : null));
 
         var banner = BannerRows(console);
-        Assert.StartsWith(AnsiStyle(theme.FigletStart), banner[0], StringComparison.Ordinal);
-        Assert.StartsWith(AnsiStyle(theme.FigletEnd), banner[^1], StringComparison.Ordinal);
+        Assert.StartsWith(AnsiStyle(theme.FigletStart, theme.Background), banner[0], StringComparison.Ordinal);
+        Assert.StartsWith(AnsiStyle(theme.FigletEnd, theme.Background), banner[^1], StringComparison.Ordinal);
         AssertPanel(AppInfo.Name, theme.ConnectionBorder);
         AssertPanel("Mirrored ports (3)", theme.PortsBorder);
         AssertPanel("Log", theme.LogBorder);
@@ -160,14 +164,18 @@ public sealed class DashboardViewTests
         AssertColor(theme.Error, "✗ Docker unavailable");
         AssertPanel(AppInfo.Name, theme.Error);
 
-        void AssertColor(Color color, string text) => Assert.Contains(AnsiStyle(color) + text, console.Output, StringComparison.Ordinal);
+        void AssertColor(Color color, string text) =>
+            Assert.Contains(AnsiStyle(color, theme.Background) + text, console.Output, StringComparison.Ordinal);
 
         void AssertPanel(string title, Color border) => Assert.Contains(console.Lines, line =>
-            line.StartsWith(AnsiStyle(border) + "╭", StringComparison.Ordinal)
-            && line.Contains(AnsiStyle(theme.Title) + title, StringComparison.Ordinal));
+            line.StartsWith(AnsiStyle(border, theme.Background) + "╭", StringComparison.Ordinal)
+            && line.Contains(AnsiStyle(theme.Title, theme.Background) + title, StringComparison.Ordinal));
     }
 
-    private static string AnsiStyle(Color color) => $"\x1b[38;2;{color.R};{color.G};{color.B};48;2;0;0;0m";
+    private static string AnsiStyle(Color color) => AnsiStyle(color, DashboardTheme.Default.Background);
+
+    private static string AnsiStyle(Color foreground, Color background) =>
+        $"\x1b[38;2;{foreground.R};{foreground.G};{foreground.B};48;2;{background.R};{background.G};{background.B}m";
 
     private static string[] BannerRows(TestConsole console)
     {
