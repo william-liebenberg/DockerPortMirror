@@ -16,20 +16,7 @@ return await MirrorCommand.Create(RunAsync).Parse(args).InvokeAsync(MirrorComman
 static async Task<int> RunAsync(MirrorCommandLine commandLine, CancellationToken cancellationToken)
 {
     if (commandLine.GenerateTheme)
-    {
-        var path = "theme.json";
-        try
-        {
-            path = Path.GetFullPath(path);
-            DashboardTheme.WriteDefault(path);
-            return 0;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            await Console.Error.WriteLineAsync($"ERROR: Could not generate dashboard theme '{path}'. {ex.Message}");
-            return 1;
-        }
-    }
+        return await ThemeGeneration.RunAsync("theme.json", Console.Error, DashboardTheme.WriteDefault);
 
     DashboardTheme theme;
     try

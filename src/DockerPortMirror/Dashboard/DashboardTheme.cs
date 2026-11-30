@@ -24,9 +24,8 @@ internal sealed record DashboardTheme
     public Color FigletStart { get; init; } = new(0x80, 0x00, 0xFF);
     public Color FigletEnd { get; init; } = new(0xFF, 0x69, 0xB4);
 
-    public static void WriteDefault(string path)
+    public static void WriteDefault(Stream stream)
     {
-        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
         writer.WriteStartObject();
         WriteColor(nameof(Background), Default.Background);

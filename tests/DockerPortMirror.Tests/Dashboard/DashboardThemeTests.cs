@@ -33,7 +33,9 @@ public sealed class DashboardThemeTests
         {
             var path = Path.Combine(directory.FullName, "theme.json");
             var renamedPath = Path.Combine(directory.FullName, "custom.json");
-            DashboardTheme.WriteDefault(path);
+            using (var stream = File.Create(path))
+                DashboardTheme.WriteDefault(stream);
+
             var json = File.ReadAllText(path);
             using var document = JsonDocument.Parse(json);
             var colors = typeof(DashboardTheme).GetProperties()
