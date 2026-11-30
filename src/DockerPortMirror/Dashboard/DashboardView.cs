@@ -10,10 +10,10 @@ using Spectre.Console.Rendering;
 namespace DockerPortMirror.Dashboard;
 
 /// <summary>
-/// Draws the banner and connection details above full-width panels for mirrored ports and recent logs,
-/// stacked in that order.
+/// Draws the banner, project information and connection details above full-width panels for mirrored ports
+/// and recent logs, stacked in that order.
 /// </summary>
-internal sealed class DashboardView(DashboardTheme theme)
+internal sealed class DashboardView(DashboardTheme theme, int width)
 {
     /// <summary>The rendered view keeps at least this many log lines when available, even if the live frame is cropped.</summary>
     public const int MinimumLogLines = 3;
@@ -28,31 +28,44 @@ internal sealed class DashboardView(DashboardTheme theme)
     private static readonly Symbols UnicodeSymbols = new("●", "✗", "❌", "…");
     private static readonly Symbols FallbackSymbols = new("\U0001F7E2", "x", "x", "...");
 
-    public static IRenderable Render(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile, DashboardTheme? theme = null) =>
-        new DashboardView(theme ?? DashboardTheme.Default).RenderFrame(options, snapshot, log, now, profile);
+    public static IRenderable Render(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile, DashboardPunchline punchline, DashboardTheme? theme = null)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return new DashboardView(theme ?? DashboardTheme.Default, profile.Width)
+            .RenderFrame(options, snapshot, log, now, profile, punchline);
+    }
 
-    private DashboardSurface RenderFrame(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile)
+    private DashboardSurface RenderFrame(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile, DashboardPunchline punchline)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(log);
-        ArgumentNullException.ThrowIfNull(profile);
 
         var symbols = profile.Capabilities.Unicode ? UnicodeSymbols : FallbackSymbols;
-        var width = Math.Max(profile.Width, MinimumWidth);
-        var inner = width - PanelWidthOverhead;
+        var inner = Math.Max(width, MinimumWidth) - PanelWidthOverhead;
         var banner = new GradientBanner(theme);
+        var projectInfo = ProjectInfo(punchline);
         var header = Header(options, snapshot, inner, symbols);
 
         // One line stays free when possible, so the live region never scrolls the terminal.
         var renderOptions = new RenderOptions(profile.Capabilities, new Size(width, profile.Height));
-        var available = profile.Height - 1 - HeightOf(banner, renderOptions, width) - HeightOf(header, renderOptions, width);
+        var available = profile.Height - 1 - HeightOf(banner, renderOptions, width)
+            - HeightOf(projectInfo, renderOptions, width) - HeightOf(header, renderOptions, width);
         var reservedLogLines = Math.Clamp(log.Count, 1, MinimumLogLines);
         var portsLines = Math.Max(1, available - 2 * PanelHeightOverhead - reservedLogLines);
         var ports = Ports(snapshot, now, portsLines, inner, symbols);
         var logLines = Math.Max(MinimumLogLines, available - HeightOf(ports, renderOptions, width) - PanelHeightOverhead);
-        return new DashboardSurface(new Rows(banner, header, ports, Log(log, logLines, inner, symbols)), theme.Background);
+        return new DashboardSurface(new Rows(banner, projectInfo, header, ports, Log(log, logLines, inner, symbols)), theme.Background);
     }
+
+    private Rows ProjectInfo(DashboardPunchline punchline) => new(
+        WrappedText(punchline.General, theme.Content),
+        WrappedText(punchline.Aspire, theme.Content),
+        WrappedText("Repository: https://github.com/william-liebenberg/DockerPortMirror", theme.Muted),
+        WrappedText("Author: William Liebenberg", theme.Muted),
+        WrappedText("License: MIT", theme.Muted));
+
+    private static Text WrappedText(string text, Color color) => new(text, new Style(color)) { Overflow = Overflow.Fold };
 
     private Panel Header(MirrorOptions options, MirrorSnapshot snapshot, int width, Symbols symbols)
     {
@@ -95,7 +108,9 @@ internal sealed class DashboardView(DashboardTheme theme)
     private Panel Panel(IRenderable body, string title, Color border) => new(body)
     {
         Header = new PanelHeader(Foreground(Markup.Escape(title.Trim()), theme.Title)),
-        Border = BoxBorder.Rounded,
+        // Even an empty rounded panel needs two cells for its corners.
+        Border = width < 2 ? BoxBorder.None : BoxBorder.Rounded,
+        Padding = width < 2 ? new Padding(0, 0) : new Padding(1, 0),
         BorderStyle = new Style(border),
         Expand = true,
     };

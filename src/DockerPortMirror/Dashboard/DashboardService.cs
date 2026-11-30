@@ -22,6 +22,7 @@ internal sealed class DashboardService : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly DashboardTheme _theme;
     private readonly IAnsiConsole _console;
+    private readonly Random _random;
 
     public DashboardService(MirrorStatus status, DashboardLog log, IOptions<MirrorOptions> options, TimeProvider timeProvider, DashboardTheme theme)
         : this(status, log, options, timeProvider, theme, AnsiConsole.Console)
@@ -29,7 +30,7 @@ internal sealed class DashboardService : BackgroundService
     }
 
     /// <summary>Draws on <paramref name="console"/> instead of the terminal (for tests).</summary>
-    internal DashboardService(MirrorStatus status, DashboardLog log, IOptions<MirrorOptions> options, TimeProvider timeProvider, DashboardTheme theme, IAnsiConsole console)
+    internal DashboardService(MirrorStatus status, DashboardLog log, IOptions<MirrorOptions> options, TimeProvider timeProvider, DashboardTheme theme, IAnsiConsole console, Random? random = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _status = status;
@@ -38,12 +39,17 @@ internal sealed class DashboardService : BackgroundService
         _timeProvider = timeProvider;
         _theme = theme;
         _console = console;
+        _random = random ?? Random.Shared;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Let the host finish starting before taking over the terminal.
         await Task.Yield();
+        var punchline = DashboardPunchlines.Select(_random);
+        IRenderable Render() =>
+            DashboardView.Render(_options, _status.Snapshot(), _log.Lines(), _timeProvider.GetUtcNow(), _console.Profile, punchline, _theme);
+
         await _console.Live(Render())
             .AutoClear(false)
             .Overflow(VerticalOverflow.Ellipsis)
@@ -66,7 +72,4 @@ internal sealed class DashboardService : BackgroundService
             })
             .ConfigureAwait(false);
     }
-
-    private IRenderable Render() =>
-        DashboardView.Render(_options, _status.Snapshot(), _log.Lines(), _timeProvider.GetUtcNow(), _console.Profile, _theme);
 }
