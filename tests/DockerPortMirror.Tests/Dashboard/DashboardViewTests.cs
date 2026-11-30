@@ -62,7 +62,7 @@ public sealed class DashboardViewTests
         Assert.Equal(expected.Length, banner.Length);
         for (var row = 0; row < banner.Length; row++)
         {
-            var colors = Regex.Matches(banner[row], @"\x1b\[38;2;(\d+;\d+;\d+)m")
+            var colors = Regex.Matches(banner[row], @"\x1b\[38;2;(\d+;\d+;\d+);48;2;0;0;0m")
                 .Select(match => match.Groups[1].Value).Distinct();
             Assert.Equal(expected[row], Assert.Single(colors));
         }
@@ -76,10 +76,98 @@ public sealed class DashboardViewTests
 
         Assert.All(BannerRows(console), row =>
         {
-            Assert.Matches(@"\x1b\[(?:3[0-7]|9[0-7])m", row);
+            Assert.Matches(@"\x1b\[(?:3[0-7]|9[0-7]);40m", row);
             Assert.DoesNotContain("\x1b[38;", row, StringComparison.Ordinal);
         });
+        Assert.DoesNotContain("48;2;", console.Output, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Every_dashboard_cell_has_a_background_independent_of_the_terminal_theme()
+    {
+        using var console = new TestConsole().Width(90).Height(30).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
+        var snapshot = new MirrorSnapshot(Endpoint, true, null, [Open(5432, "postgres")]);
+        console.Write(DashboardView.Render(new MirrorOptions(), snapshot, [Line("Info")], Now, console.Profile));
+
+        var rows = console.Lines.Where(line => line.Length > 0).ToArray();
+        Assert.NotEmpty(rows);
+        // Removing the black-backed runs and the resets should leave no dashboard cells that would
+        // inherit the host's background, whether the host uses a light or a dark theme.
+        const string paintedRunOrReset = @"\x1b\[(?:(?:38;2;\d+;\d+;\d+;)?48;2;0;0;0m[^\x1b]*|0m)";
+        Assert.All(rows, row => Assert.Empty(Regex.Replace(row, paintedRunOrReset, "")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Palette_roles_are_applied_to_their_dashboard_elements(bool custom)
+    {
+        var theme = custom ? new DashboardTheme
+        {
+            ConnectionBorder = new Color(1, 2, 3),
+            PortsBorder = new Color(4, 5, 6),
+            LogBorder = new Color(7, 8, 9),
+            Title = new Color(10, 11, 12),
+            Content = new Color(13, 14, 15),
+            Muted = new Color(16, 17, 18),
+            Success = new Color(19, 20, 21),
+            Warning = new Color(22, 23, 24),
+            Error = new Color(25, 26, 27),
+            FigletStart = new Color(28, 29, 30),
+            FigletEnd = new Color(31, 32, 33),
+        } : DashboardTheme.Default;
+        using var console = new TestConsole().Width(120).Height(35).SupportsUnicode(true).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
+        var pending = Retrying(3001, "pending", "", 0) with { Reason = null, RetryAt = null };
+        var snapshot = new MirrorSnapshot(Endpoint, true, null, [Open(3000, "api[blue]"), pending, Retrying(3002, "web", "Address in use", 4)]);
+        LogLine[] log =
+        [
+            Line("info [red]"), Line("trace", LogLevel.Trace), Line("debug", LogLevel.Debug),
+            Line("warning", LogLevel.Warning), Line("error", LogLevel.Error), Line("critical", LogLevel.Critical),
+            Line("➕ opened", eventId: Log.TunnelOpenedId), Line("➖ closed", eventId: Log.TunnelClosedId),
+            Line("! failed", LogLevel.Warning, Log.TunnelFailedId),
+        ];
+        console.Write(DashboardView.Render(new MirrorOptions(), snapshot, log, Now, console.Profile, custom ? theme : null));
+
+        var banner = BannerRows(console);
+        Assert.StartsWith(AnsiStyle(theme.FigletStart), banner[0], StringComparison.Ordinal);
+        Assert.StartsWith(AnsiStyle(theme.FigletEnd), banner[^1], StringComparison.Ordinal);
+        AssertPanel(AppInfo.Name, theme.ConnectionBorder);
+        AssertPanel("Mirrored ports (3)", theme.PortsBorder);
+        AssertPanel("Log", theme.LogBorder);
+        AssertColor(theme.Content, "remote");
+        AssertColor(theme.Content, "api[blue]");
+        AssertColor(theme.Content, "info [red]");
+        AssertColor(theme.Muted, "Context");
+        AssertColor(theme.Muted, "Container");
+        var time = Now.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        AssertColor(theme.Muted, time + "  trace");
+        AssertColor(theme.Muted, time + "  debug");
+        AssertColor(theme.Success, "● reachable");
+        AssertColor(theme.Success, "● open");
+        AssertColor(theme.Success, "➕ opened");
+        AssertColor(theme.Warning, "✗ starting");
+        AssertColor(theme.Warning, "WARNING: warning");
+        AssertColor(theme.Warning, "➖ closed");
+        AssertColor(theme.Error, "✗ retry in 4s");
+        AssertColor(theme.Error, "❌ Address in use");
+        AssertColor(theme.Error, "ERROR: error");
+        AssertColor(theme.Error, "ERROR: critical");
+        AssertColor(theme.Error, "! failed");
+
+        console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, [], Now, console.Profile, theme));
+        AssertColor(theme.Warning, "connecting…");
+        console.Write(DashboardView.Render(new MirrorOptions(), snapshot with { DockerError = "Docker unavailable" }, [], Now, console.Profile, theme));
+        AssertColor(theme.Error, "✗ Docker unavailable");
+        AssertPanel(AppInfo.Name, theme.Error);
+
+        void AssertColor(Color color, string text) => Assert.Contains(AnsiStyle(color) + text, console.Output, StringComparison.Ordinal);
+
+        void AssertPanel(string title, Color border) => Assert.Contains(console.Lines, line =>
+            line.StartsWith(AnsiStyle(border) + "╭", StringComparison.Ordinal)
+            && line.Contains(AnsiStyle(theme.Title) + title, StringComparison.Ordinal));
+    }
+
+    private static string AnsiStyle(Color color) => $"\x1b[38;2;{color.R};{color.G};{color.B};48;2;0;0;0m";
 
     private static string[] BannerRows(TestConsole console)
     {
@@ -152,11 +240,11 @@ public sealed class DashboardViewTests
     public void Docker_error_is_shown_in_red()
     {
         const string error = "Unable to query Docker context 'remote'. Network is unreachable";
-        using var console = new TestConsole().Width(120).Height(30).SupportsUnicode(true).Colors(ColorSystem.Standard).EmitAnsiSequences();
+        using var console = new TestConsole().Width(120).Height(30).SupportsUnicode(true).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
 
         console.Write(DashboardView.Render(new MirrorOptions(), new MirrorSnapshot(Endpoint, true, error, [Open(5432, "postgres")]), [], Now, console.Profile));
 
-        Assert.Matches(new Regex(@"\x1b\[(31|91)m✗ Unable to query Docker context 'remote'\. Network is unreachable"), console.Output);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Error) + "✗ " + error, console.Output, StringComparison.Ordinal);
         Assert.Contains("postgres", console.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("Ctrl+C", console.Output, StringComparison.Ordinal);
     }
@@ -352,7 +440,7 @@ public sealed class DashboardViewTests
     [Fact]
     public void Tunnel_log_colours_follow_event_ids()
     {
-        using var console = new TestConsole().Width(90).Height(30).Colors(ColorSystem.Standard).EmitAnsiSequences();
+        using var console = new TestConsole().Width(90).Height(30).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
         LogLine[] log =
         [
             Line(" ➕ opened", eventId: Log.TunnelOpenedId),
@@ -361,9 +449,9 @@ public sealed class DashboardViewTests
         ];
         console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, log, Now, console.Profile));
 
-        Assert.Matches(@"\x1b\[(32|92)m➕ opened", console.Output);
-        Assert.Matches(@"\x1b\[(33|93)m➖ closed", console.Output);
-        Assert.Matches(@"\x1b\[(31|91)m! failed", console.Output);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Success) + "➕ opened", console.Output, StringComparison.Ordinal);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Warning) + "➖ closed", console.Output, StringComparison.Ordinal);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Error) + "! failed", console.Output, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -15,6 +15,17 @@ return await MirrorCommand.Create(RunAsync).Parse(args).InvokeAsync(MirrorComman
 
 static async Task<int> RunAsync(MirrorCommandLine commandLine, CancellationToken cancellationToken)
 {
+    DashboardTheme theme;
+    try
+    {
+        theme = DashboardTheme.Load(commandLine.ThemeFile);
+    }
+    catch (DockerPortMirrorException ex)
+    {
+        await Console.Error.WriteLineAsync($"ERROR: {ex.Message}");
+        return 1;
+    }
+
     try
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
@@ -32,7 +43,7 @@ static async Task<int> RunAsync(MirrorCommandLine commandLine, CancellationToken
             // Registered before the mirror, so the host stops it last and its final frame shows the shutdown.
             var dashboardLog = new DashboardLog(TimeProvider.System);
             builder.Logging.AddMirrorDashboard(dashboardLog, verbose);
-            builder.Services.AddMirrorDashboard(dashboardLog);
+            builder.Services.AddMirrorDashboard(dashboardLog, theme);
         }
         else
         {

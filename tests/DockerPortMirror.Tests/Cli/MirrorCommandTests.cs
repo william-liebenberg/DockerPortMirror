@@ -59,6 +59,35 @@ public sealed class MirrorCommandTests
             commandLine!.ToConfiguration().ToDictionary());
     }
 
+    [Fact]
+    public async Task Theme_is_parsed_but_not_merged_into_configuration()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var (exitCode, commandLine, _, _) = await InvokeAsync("--theme", Path.GetRelativePath(Environment.CurrentDirectory, path));
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(path, commandLine?.ThemeFile?.FullName);
+            Assert.Empty(commandLine!.ToConfiguration());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Missing_theme_fails_without_running()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.json");
+        var (exitCode, commandLine, _, error) = await InvokeAsync("--theme", path);
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Null(commandLine);
+        Assert.Contains(path, error, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("--poll", "0")]
     [InlineData("--poll", "abc")]
@@ -81,7 +110,7 @@ public sealed class MirrorCommandTests
 
         Assert.Equal(0, exitCode);
         Assert.Null(commandLine);
-        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--version" })
+        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--theme", "--version" })
             Assert.Contains(option, output, StringComparison.Ordinal);
     }
 }

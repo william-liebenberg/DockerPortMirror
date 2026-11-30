@@ -60,6 +60,12 @@ internal static class MirrorCommand
             HelpName = "path",
         };
         config.AcceptExistingOnly();
+        var theme = new Option<FileInfo>("--theme")
+        {
+            Description = "Dashboard theme file (JSON). Default: the built-in neon palette.",
+            HelpName = "path",
+        };
+        theme.AcceptExistingOnly();
 
         var root = new RootCommand(
             $"{AppInfo.Name} mirrors the TCP ports published on a remote Docker host (reached through an SSH Docker context) " +
@@ -72,6 +78,7 @@ internal static class MirrorCommand
             verbose,
             noDashboard,
             config,
+            theme,
         };
 
         root.SetAction((parseResult, cancellationToken) => run(
@@ -82,7 +89,8 @@ internal static class MirrorCommand
                 parseResult.GetValue(poll),
                 parseResult.GetValue(verbose),
                 parseResult.GetValue(config),
-                parseResult.GetValue(noDashboard)),
+                parseResult.GetValue(noDashboard),
+                parseResult.GetValue(theme)),
             cancellationToken));
 
         return root;

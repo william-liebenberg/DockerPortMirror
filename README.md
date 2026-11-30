@@ -71,7 +71,7 @@ docker context use remote
 dockerportmirror
 ```
 
-In a terminal it shows a live dashboard topped by a DockerPortMirror figlet with a purple-to-pink gradient
+In a terminal it shows a neon-themed live dashboard topped by a DockerPortMirror figlet with a purple-to-pink gradient
 (monochrome on terminals without color). Below the connection panel, the full-width Mirrored ports panel is followed
 by the full-width Log panel at every terminal width. The ports heading always shows the total count, and a note
 shows how many port rows did not fit. Widen the terminal to see more of each line, or make it taller to see more
@@ -303,6 +303,7 @@ Options:
   -v, --verbose          Show SSH and Docker diagnostics, and stack traces of unexpected errors.
   --no-dashboard         Print one line per event instead of the live dashboard. Automatic when output is redirected.
   --config <path>        Configuration file (JSON). Default: config.json in the user configuration folder, when it exists.
+  --theme <path>         Dashboard theme file (JSON). Default: the built-in neon palette.
   -?, -h, --help         Show help and usage information
   --version              Show version information
 ```
@@ -335,6 +336,47 @@ The file is `--config <path>`, or else, when it exists, `config.json` in the use
   "PollSeconds": 5
 }
 ```
+
+## Dashboard theme
+
+Use `dockerportmirror --theme ./theme.json` to override the built-in neon palette. Relative paths are resolved
+from the current working directory. Theme files are loaded once at startup and are not discovered automatically
+or merged with `--config` or environment variables.
+
+The theme is a flat JSON object. Property names are case-sensitive; every supplied value must be a foreground
+color string in `#RRGGBB` format (hex digits may be upper- or lowercase). Omitted properties keep their defaults,
+so `{}` uses the built-in palette unchanged. The dashboard uses a fixed black background for the banner and panels
+so the default neon colors remain readable in both light and dark terminal themes. Choose custom foreground colors
+that contrast with black. Terminals without color keep their own foreground and background.
+
+| Property | Default | Applies to |
+| --- | --- | --- |
+| `ConnectionBorder` | `#B060FF` | Connection panel border when there is no Docker error |
+| `PortsBorder` | `#00D9FF` | Mirrored ports panel border |
+| `LogBorder` | `#FF69B4` | Log panel border |
+| `Title` | `#FFB3F0` | All panel headings |
+| `Content` | `#F2E9FF` | Ordinary text |
+| `Muted` | `#A99BC2` | Labels, timestamps, column headings, and secondary text |
+| `Success` | `#00FF9C` | Reachable Docker, open ports, and tunnel-opened logs |
+| `Warning` | `#FFD166` | Connecting and starting states, warnings, and tunnel-closed logs |
+| `Error` | `#FF5277` | Docker errors and their connection border, failed ports, and error logs |
+| `FigletStart` | `#8000FF` | Top of the banner gradient |
+| `FigletEnd` | `#FF69B4` | Bottom of the banner gradient |
+
+For example, this changes only the ports border and banner gradient:
+
+```json
+{
+  "PortsBorder": "#57F5BC",
+  "FigletStart": "#7868FF",
+  "FigletEnd": "#57F5BC"
+}
+```
+
+A missing, unreadable, or invalid supplied file (including malformed JSON, unknown properties, or null values)
+produces an error on stderr and a nonzero exit before mirroring begins, even with `--no-dashboard` or redirected
+output. A valid theme affects only the live dashboard: Spectre.Console adapts the palette to terminal color
+support, and plain event output is unchanged.
 
 ## How it works
 

@@ -19,9 +19,10 @@ internal static class DashboardExtensions
     /// Registers the live dashboard. Register it before the mirror: the host stops services in reverse order, so
     /// the tunnels close and log their last lines before the dashboard paints its final frame.
     /// </summary>
-    public static IServiceCollection AddMirrorDashboard(this IServiceCollection services, DashboardLog log)
+    public static IServiceCollection AddMirrorDashboard(this IServiceCollection services, DashboardLog log, DashboardTheme theme)
     {
         services.AddSingleton(log);
+        services.AddSingleton(theme);
         services.AddHostedService<DashboardService>();
         return services;
     }
