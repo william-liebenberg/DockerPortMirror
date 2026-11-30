@@ -10,7 +10,8 @@ internal sealed record MirrorCommandLine(
     FileInfo? ConfigFile = null,
     bool NoDashboard = false,
     FileInfo? ThemeFile = null,
-    bool GenerateTheme = false)
+    bool GenerateTheme = false,
+    IReadOnlyList<string>? Maps = null)
 {
     /// <summary>The given options as configuration keys of <see cref="MirrorOptions"/>.</summary>
     public IEnumerable<KeyValuePair<string, string?>> ToConfiguration()
@@ -27,5 +28,10 @@ internal sealed record MirrorCommandLine(
             yield return new(nameof(MirrorOptions.Verbose), bool.TrueString);
         if (NoDashboard)
             yield return new(nameof(MirrorOptions.NoDashboard), bool.TrueString);
+        foreach (var mapping in Maps ?? [])
+        {
+            var separator = mapping.IndexOf(':');
+            yield return new($"{nameof(MirrorOptions.Maps)}:{mapping[..separator]}", mapping[(separator + 1)..]);
+        }
     }
 }

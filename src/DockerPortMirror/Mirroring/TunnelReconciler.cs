@@ -41,7 +41,7 @@ internal sealed class TunnelReconciler : IAsyncDisposable
     public async Task ReconcileAsync(IReadOnlySet<PublishedPort> publishedPorts, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(publishedPorts);
-        var desired = TunnelSpec.FromPublishedPorts(publishedPorts, _options.BindAddress);
+        var desired = TunnelSpec.FromPublishedPorts(publishedPorts, _options.BindAddress, _options.Maps);
         var containers = ContainersByPort(publishedPorts);
 
         await RemoveExitedTunnelsAsync(desired, containers).ConfigureAwait(false);
@@ -147,7 +147,7 @@ internal sealed class TunnelReconciler : IAsyncDisposable
                     .Order(StringComparer.Ordinal)));
 
     private static string ContainerOf(Dictionary<int, string> containers, TunnelSpec spec) =>
-        containers.GetValueOrDefault(spec.LocalPort, "");
+        containers.GetValueOrDefault(spec.RemotePort, "");
 
     private async Task CloseAsync(TunnelSpec spec)
     {

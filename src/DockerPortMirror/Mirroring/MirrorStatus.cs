@@ -12,7 +12,7 @@ internal enum PortState
 }
 
 /// <summary>The state of one mirrored port, for display.</summary>
-/// <param name="LocalPort">The local port, which is also the published port on the remote host.</param>
+/// <param name="LocalPort">The local listening port, which may be mapped from a different remote host port.</param>
 /// <param name="Container">The containers that publish the port, joined with <c>, </c>; empty when unknown.</param>
 /// <param name="Remote">The address and port the tunnel reaches on the remote host.</param>
 /// <param name="Via">The hop the tunnel goes through; empty while it is not open.</param>

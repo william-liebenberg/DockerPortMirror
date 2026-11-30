@@ -22,6 +22,9 @@ public sealed class MirrorOptions
 
     public int PollSeconds { get; set; } = DefaultPollSeconds;
 
+    /// <summary>Explicit local port overrides, keyed by published remote host port.</summary>
+    public Dictionary<string, string> Maps { get; set; } = new();
+
     public bool Verbose { get; set; }
 
     /// <summary>Print one line per event instead of the live dashboard (always the case when output is redirected).</summary>
