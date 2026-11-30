@@ -1,17 +1,19 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 
 namespace DockerPortMirror.Cli;
 
-/// <summary>Publishes a complete starter theme without replacing an existing destination.</summary>
+/// <summary>Publishes a starter theme without replacing an existing destination.</summary>
 internal static partial class ThemeGeneration
 {
-    public static async Task<int> RunAsync(string path, TextWriter error, Action<Stream> writeTheme)
+    public static Task<int> RunAsync(string path, TextWriter error, Action<Stream> writeTheme) =>
+        RunAsync(path, error, writeTheme, TryPublishAtomically);
+
+    internal static async Task<int> RunAsync(string path, TextWriter error, Action<Stream> writeTheme, Func<string, string, bool> tryPublishAtomically)
     {
         try
         {
             path = Path.GetFullPath(path);
-            Publish(path, writeTheme);
+            Publish(path, writeTheme, tryPublishAtomically);
             return 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -21,57 +23,77 @@ internal static partial class ThemeGeneration
         }
     }
 
-    private static void Publish(string path, Action<Stream> writeTheme)
+    private static void Publish(string path, Action<Stream> writeTheme, Func<string, string, bool> tryPublishAtomically)
     {
-        // Stage in the destination directory so publication stays on the same filesystem.
+        // Stage in the destination directory so atomic publication stays on the same filesystem.
         var temporaryPath = Path.Combine(Path.GetDirectoryName(path)!, $".theme-{Guid.NewGuid():N}.tmp");
-        var ownsTemporaryFile = false;
+        WriteNewFile(temporaryPath, writeTheme);
         try
         {
-            try
-            {
-                using var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                ownsTemporaryFile = true;
-                writeTheme(stream);
-            }
-            catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "value" && ownsTemporaryFile)
-            {
-                // FileStream can report a filesystem file-size limit (EFBIG) this way.
-                throw new IOException("File too large for the filesystem or process limit.", ex);
-            }
+            if (tryPublishAtomically(temporaryPath, path))
+                return;
 
-            if (OperatingSystem.IsWindows())
-            {
-                File.Move(temporaryPath, path, overwrite: false);
-                ownsTemporaryFile = false;
-            }
-            else
-            {
-                // Unix File.Move can check for existence and then rename, which races another publisher.
-                // Link creates the destination atomically only if it does not exist.
-                if (Link(temporaryPath, path) != 0)
-                {
-                    var cause = new Win32Exception(Marshal.GetLastPInvokeError());
-                    throw new IOException(cause.Message, cause);
-                }
-            }
+            // Some Unix filesystems do not support hard links. Copy the staged contents into an
+            // exclusively created destination instead. A racing generator cannot replace it.
+            using var stagedTheme = File.OpenRead(temporaryPath);
+            WriteNewFile(path, stagedTheme.CopyTo);
         }
         finally
         {
-            if (ownsTemporaryFile)
-            {
-                try
-                {
-                    File.Delete(temporaryPath);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // Cleanup is best effort; preserve the original failure for the user.
-                }
-            }
+            DeleteBestEffort(temporaryPath);
         }
     }
 
-    [LibraryImport("libc", EntryPoint = "link", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static void WriteNewFile(string path, Action<Stream> write)
+    {
+        var created = false;
+        var complete = false;
+        try
+        {
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                write(stream);
+            }
+            complete = true;
+        }
+        catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "value" && created)
+        {
+            // FileStream can report a filesystem file-size limit (EFBIG) this way.
+            throw new IOException("File too large for the filesystem or process limit.", ex);
+        }
+        finally
+        {
+            if (created && !complete)
+                DeleteBestEffort(path);
+        }
+    }
+
+    private static void DeleteBestEffort(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Preserve the original failure if cleanup also fails.
+        }
+    }
+
+    private static bool TryPublishAtomically(string temporaryPath, string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            File.Move(temporaryPath, path, overwrite: false);
+            return true;
+        }
+
+        // Unix File.Move can check for existence and then rename, which races another publisher.
+        // Link creates the destination atomically only if it does not exist.
+        return Link(temporaryPath, path) == 0;
+    }
+
+    [LibraryImport("libc", EntryPoint = "link", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int Link(string existingPath, string newPath);
 }
