@@ -51,6 +51,9 @@ public sealed class DashboardThemeTests
     [InlineData("""{"Title":"#GGGGGG"}""", "Property 'Title'")]
     [InlineData("""{"Title":"#12345678"}""", "Property 'Title'")]
     [InlineData("""{"Title":"#12345\u0000"}""", "Property 'Title'")]
+    [InlineData("""{"Title":"\uD800"}""", "Property 'Title' contains invalid Unicode")]
+    [InlineData("""{"Title":"\uDC00"}""", "Property 'Title' contains invalid Unicode")]
+    [InlineData("""{"\uD800":"#123456"}""", "A property name contains invalid Unicode")]
     public void Invalid_file_contents_name_the_file_and_problem(string json, string message)
     {
         var path = Path.GetTempFileName();

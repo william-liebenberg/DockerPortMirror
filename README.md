@@ -345,7 +345,9 @@ or merged with `--config` or environment variables.
 
 The theme is a flat JSON object. Property names are case-sensitive; every supplied value must be a foreground
 color string in `#RRGGBB` format (hex digits may be upper- or lowercase). Omitted properties keep their defaults,
-so `{}` uses the built-in palette unchanged.
+so `{}` uses the built-in palette unchanged. The dashboard uses a fixed black background for the banner and panels
+so the default neon colors remain readable in both light and dark terminal themes. Choose custom foreground colors
+that contrast with black. Terminals without color keep their own foreground and background.
 
 | Property | Default | Applies to |
 | --- | --- | --- |
@@ -366,7 +368,7 @@ For example, this changes only the ports border and banner gradient:
 ```json
 {
   "PortsBorder": "#57F5BC",
-  "FigletStart": "#183AAB",
+  "FigletStart": "#7868FF",
   "FigletEnd": "#57F5BC"
 }
 ```

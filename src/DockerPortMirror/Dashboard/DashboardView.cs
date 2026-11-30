@@ -26,12 +26,12 @@ internal sealed class DashboardView(DashboardTheme theme)
     private const string Gap = "    ";
 
     private static readonly Symbols UnicodeSymbols = new("●", "✗", "❌", "…");
-    private static readonly Symbols FallbackSymbols = new("\uD83D\uDFE2", "x", "x", "...");
+    private static readonly Symbols FallbackSymbols = new("\U0001F7E2", "x", "x", "...");
 
     public static IRenderable Render(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile, DashboardTheme? theme = null) =>
         new DashboardView(theme ?? DashboardTheme.Default).RenderFrame(options, snapshot, log, now, profile);
 
-    private Rows RenderFrame(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile)
+    private DashboardSurface RenderFrame(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -51,7 +51,7 @@ internal sealed class DashboardView(DashboardTheme theme)
         var portsLines = Math.Max(1, available - 2 * PanelHeightOverhead - reservedLogLines);
         var ports = Ports(snapshot, now, portsLines, inner, symbols);
         var logLines = Math.Max(MinimumLogLines, available - HeightOf(ports, renderOptions, width) - PanelHeightOverhead);
-        return new Rows(banner, header, ports, Log(log, logLines, inner, symbols));
+        return new DashboardSurface(new Rows(banner, header, ports, Log(log, logLines, inner, symbols)));
     }
 
     private Panel Header(MirrorOptions options, MirrorSnapshot snapshot, int width, Symbols symbols)

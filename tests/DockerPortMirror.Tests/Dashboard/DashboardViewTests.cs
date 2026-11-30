@@ -62,7 +62,7 @@ public sealed class DashboardViewTests
         Assert.Equal(expected.Length, banner.Length);
         for (var row = 0; row < banner.Length; row++)
         {
-            var colors = Regex.Matches(banner[row], @"\x1b\[38;2;(\d+;\d+;\d+)m")
+            var colors = Regex.Matches(banner[row], @"\x1b\[38;2;(\d+;\d+;\d+);48;2;0;0;0m")
                 .Select(match => match.Groups[1].Value).Distinct();
             Assert.Equal(expected[row], Assert.Single(colors));
         }
@@ -76,9 +76,25 @@ public sealed class DashboardViewTests
 
         Assert.All(BannerRows(console), row =>
         {
-            Assert.Matches(@"\x1b\[(?:3[0-7]|9[0-7])m", row);
+            Assert.Matches(@"\x1b\[(?:3[0-7]|9[0-7]);40m", row);
             Assert.DoesNotContain("\x1b[38;", row, StringComparison.Ordinal);
         });
+        Assert.DoesNotContain("48;2;", console.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Every_dashboard_cell_has_a_background_independent_of_the_terminal_theme()
+    {
+        using var console = new TestConsole().Width(90).Height(30).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
+        var snapshot = new MirrorSnapshot(Endpoint, true, null, [Open(5432, "postgres")]);
+        console.Write(DashboardView.Render(new MirrorOptions(), snapshot, [Line("Info")], Now, console.Profile));
+
+        var rows = console.Lines.Where(line => line.Length > 0).ToArray();
+        Assert.NotEmpty(rows);
+        // Removing the black-backed runs and the resets should leave no dashboard cells that would
+        // inherit the host's background, whether the host uses a light or a dark theme.
+        const string paintedRunOrReset = @"\x1b\[(?:(?:38;2;\d+;\d+;\d+;)?48;2;0;0;0m[^\x1b]*|0m)";
+        Assert.All(rows, row => Assert.Empty(Regex.Replace(row, paintedRunOrReset, "")));
     }
 
     [Theory]
@@ -113,8 +129,8 @@ public sealed class DashboardViewTests
         console.Write(DashboardView.Render(new MirrorOptions(), snapshot, log, Now, console.Profile, custom ? theme : null));
 
         var banner = BannerRows(console);
-        Assert.StartsWith(Foreground(theme.FigletStart), banner[0], StringComparison.Ordinal);
-        Assert.StartsWith(Foreground(theme.FigletEnd), banner[^1], StringComparison.Ordinal);
+        Assert.StartsWith(AnsiStyle(theme.FigletStart), banner[0], StringComparison.Ordinal);
+        Assert.StartsWith(AnsiStyle(theme.FigletEnd), banner[^1], StringComparison.Ordinal);
         AssertPanel(AppInfo.Name, theme.ConnectionBorder);
         AssertPanel("Mirrored ports (3)", theme.PortsBorder);
         AssertPanel("Log", theme.LogBorder);
@@ -144,14 +160,14 @@ public sealed class DashboardViewTests
         AssertColor(theme.Error, "✗ Docker unavailable");
         AssertPanel(AppInfo.Name, theme.Error);
 
-        void AssertColor(Color color, string text) => Assert.Contains(Foreground(color) + text, console.Output, StringComparison.Ordinal);
+        void AssertColor(Color color, string text) => Assert.Contains(AnsiStyle(color) + text, console.Output, StringComparison.Ordinal);
 
         void AssertPanel(string title, Color border) => Assert.Contains(console.Lines, line =>
-            line.StartsWith(Foreground(border) + "╭", StringComparison.Ordinal)
-            && line.Contains(Foreground(theme.Title) + title, StringComparison.Ordinal));
+            line.StartsWith(AnsiStyle(border) + "╭", StringComparison.Ordinal)
+            && line.Contains(AnsiStyle(theme.Title) + title, StringComparison.Ordinal));
     }
 
-    private static string Foreground(Color color) => $"\x1b[38;2;{color.R};{color.G};{color.B}m";
+    private static string AnsiStyle(Color color) => $"\x1b[38;2;{color.R};{color.G};{color.B};48;2;0;0;0m";
 
     private static string[] BannerRows(TestConsole console)
     {
@@ -228,7 +244,7 @@ public sealed class DashboardViewTests
 
         console.Write(DashboardView.Render(new MirrorOptions(), new MirrorSnapshot(Endpoint, true, error, [Open(5432, "postgres")]), [], Now, console.Profile));
 
-        Assert.Contains("\x1b[38;2;255;82;119m✗ " + error, console.Output, StringComparison.Ordinal);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Error) + "✗ " + error, console.Output, StringComparison.Ordinal);
         Assert.Contains("postgres", console.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("Ctrl+C", console.Output, StringComparison.Ordinal);
     }
@@ -433,9 +449,9 @@ public sealed class DashboardViewTests
         ];
         console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, log, Now, console.Profile));
 
-        Assert.Contains("\x1b[38;2;0;255;156m➕ opened", console.Output, StringComparison.Ordinal);
-        Assert.Contains("\x1b[38;2;255;209;102m➖ closed", console.Output, StringComparison.Ordinal);
-        Assert.Contains("\x1b[38;2;255;82;119m! failed", console.Output, StringComparison.Ordinal);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Success) + "➕ opened", console.Output, StringComparison.Ordinal);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Warning) + "➖ closed", console.Output, StringComparison.Ordinal);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Error) + "! failed", console.Output, StringComparison.Ordinal);
     }
 
     [Theory]

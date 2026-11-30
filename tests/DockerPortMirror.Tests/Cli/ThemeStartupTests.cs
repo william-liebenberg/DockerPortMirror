@@ -6,9 +6,11 @@ namespace DockerPortMirror.Tests.Cli;
 public sealed class ThemeStartupTests
 {
     [Theory]
-    [InlineData(false, "{")]
-    [InlineData(true, """{"Title":"red"}""")]
-    public async Task Invalid_theme_is_reported_before_configuration_or_mirroring(bool noDashboard, string json)
+    [InlineData(false, "{", "Malformed JSON")]
+    [InlineData(true, """{"Title":"red"}""", "Property 'Title'")]
+    [InlineData(false, """{"Title":"\uD800"}""", "Property 'Title' contains invalid Unicode")]
+    [InlineData(true, """{"\uDC00":"#123456"}""", "A property name contains invalid Unicode")]
+    public async Task Invalid_theme_is_reported_before_configuration_or_mirroring(bool noDashboard, string json, string message)
     {
         var token = TestContext.Current.CancellationToken;
         var directory = Directory.CreateTempSubdirectory();
@@ -41,7 +43,7 @@ public sealed class ThemeStartupTests
             var error = await stderr;
             Assert.Contains("Invalid dashboard theme", error, StringComparison.Ordinal);
             Assert.Contains(theme, error, StringComparison.Ordinal);
-            Assert.Contains(noDashboard ? "Property 'Title'" : "Malformed JSON", error, StringComparison.Ordinal);
+            Assert.Contains(message, error, StringComparison.Ordinal);
         }
         finally
         {

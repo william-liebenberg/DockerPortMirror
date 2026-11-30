@@ -4,10 +4,13 @@ using Spectre.Console;
 
 namespace DockerPortMirror.Dashboard;
 
-/// <summary>The foreground palette for the live dashboard.</summary>
+/// <summary>The palette for the live dashboard.</summary>
 internal sealed record DashboardTheme
 {
     public static DashboardTheme Default { get; } = new();
+
+    // Keep the neon foregrounds legible regardless of the terminal's default background.
+    public static Color Background { get; } = new(0, 0, 0);
 
     public Color ConnectionBorder { get; init; } = new(0xB0, 0x60, 0xFF);
     public Color PortsBorder { get; init; } = new(0x00, 0xD9, 0xFF);
@@ -34,23 +37,35 @@ internal sealed record DashboardTheme
                 throw Invalid(file, "Expected a JSON object.");
 
             var theme = Default;
-            foreach (var property in document.RootElement.EnumerateObject())
+            var properties = document.RootElement.EnumerateObject();
+            while (properties.MoveNext())
             {
-                var color = ParseColor(file, property);
-                theme = property.Name switch
+                JsonProperty property;
+                string name;
+                try
                 {
-                    nameof(ConnectionBorder) => theme with { ConnectionBorder = color },
-                    nameof(PortsBorder) => theme with { PortsBorder = color },
-                    nameof(LogBorder) => theme with { LogBorder = color },
-                    nameof(Title) => theme with { Title = color },
-                    nameof(Content) => theme with { Content = color },
-                    nameof(Muted) => theme with { Muted = color },
-                    nameof(Success) => theme with { Success = color },
-                    nameof(Warning) => theme with { Warning = color },
-                    nameof(Error) => theme with { Error = color },
-                    nameof(FigletStart) => theme with { FigletStart = color },
-                    nameof(FigletEnd) => theme with { FigletEnd = color },
-                    _ => throw Invalid(file, $"Unknown property '{property.Name}'."),
+                    property = properties.Current;
+                    name = property.Name;
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw Invalid(file, "A property name contains invalid Unicode.", ex);
+                }
+
+                theme = name switch
+                {
+                    nameof(ConnectionBorder) => theme with { ConnectionBorder = ParseColor(file, name, property.Value) },
+                    nameof(PortsBorder) => theme with { PortsBorder = ParseColor(file, name, property.Value) },
+                    nameof(LogBorder) => theme with { LogBorder = ParseColor(file, name, property.Value) },
+                    nameof(Title) => theme with { Title = ParseColor(file, name, property.Value) },
+                    nameof(Content) => theme with { Content = ParseColor(file, name, property.Value) },
+                    nameof(Muted) => theme with { Muted = ParseColor(file, name, property.Value) },
+                    nameof(Success) => theme with { Success = ParseColor(file, name, property.Value) },
+                    nameof(Warning) => theme with { Warning = ParseColor(file, name, property.Value) },
+                    nameof(Error) => theme with { Error = ParseColor(file, name, property.Value) },
+                    nameof(FigletStart) => theme with { FigletStart = ParseColor(file, name, property.Value) },
+                    nameof(FigletEnd) => theme with { FigletEnd = ParseColor(file, name, property.Value) },
+                    _ => throw Invalid(file, $"Unknown property '{name}'."),
                 };
             }
 
@@ -66,15 +81,20 @@ internal sealed record DashboardTheme
         }
     }
 
-    private static Color ParseColor(FileInfo file, JsonProperty property)
+    private static Color ParseColor(FileInfo file, string name, JsonElement value)
     {
-        if (property.Value.ValueKind != JsonValueKind.String
-            || property.Value.GetString() is not { Length: 7 } text
-            || text[0] != '#'
-            || !ContainsOnlyHexDigits(text.AsSpan(1)))
+        string? text;
+        try
         {
-            throw Invalid(file, $"Property '{property.Name}' must be a string in #RRGGBB format.");
+            text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
         }
+        catch (InvalidOperationException ex)
+        {
+            throw Invalid(file, $"Property '{name}' contains invalid Unicode.", ex);
+        }
+
+        if (text is not { Length: 7 } || text[0] != '#' || !ContainsOnlyHexDigits(text.AsSpan(1)))
+            throw Invalid(file, $"Property '{name}' must be a string in #RRGGBB format.");
 
         var rgb = int.Parse(text.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
         return new Color((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);

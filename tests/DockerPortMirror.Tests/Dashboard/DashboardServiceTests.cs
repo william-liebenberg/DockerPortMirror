@@ -28,8 +28,8 @@ public sealed class DashboardServiceTests
         using var figlet = new TestConsole().Width(120);
         figlet.Write(new FigletText(AppInfo.Name));
         var firstBannerRow = figlet.Lines[0].TrimEnd();
-        var styledBanner = "\x1b[38;2;10;20;30m" + firstBannerRow;
-        const string styledLogTitle = "\x1b[38;2;40;50;60mLog";
+        var styledBanner = "\x1b[38;2;10;20;30;48;2;0;0;0m" + firstBannerRow;
+        const string styledLogTitle = "\x1b[38;2;40;50;60;48;2;0;0;0mLog";
 
         await service.StartAsync(token);
         await WaitUntilAsync(() => LastFrame(console.Output, styledBanner).Contains(styledLogTitle, StringComparison.Ordinal), token);
