@@ -12,13 +12,14 @@ internal enum PortState
 }
 
 /// <summary>The state of one mirrored port, for display.</summary>
-/// <param name="LocalPort">The local port, which is also the published port on the remote host.</param>
+/// <param name="LocalPort">The local listening port, which may be mapped from a different remote host port.</param>
 /// <param name="Container">The containers that publish the port, joined with <c>, </c>; empty when unknown.</param>
 /// <param name="Remote">The address and port the tunnel reaches on the remote host.</param>
 /// <param name="Via">The hop the tunnel goes through; empty while it is not open.</param>
 /// <param name="State">Whether the tunnel is open or waits for a retry.</param>
 /// <param name="Reason">Why the last attempt failed, while retrying.</param>
 /// <param name="RetryAt">When the next attempt is due, while retrying.</param>
+/// <param name="MappedRemotePort">The destination port when it differs from <paramref name="LocalPort"/>; otherwise null.</param>
 internal sealed record PortStatus(
     int LocalPort,
     string Container,
@@ -26,7 +27,8 @@ internal sealed record PortStatus(
     string Via,
     PortState State,
     string? Reason,
-    DateTimeOffset? RetryAt);
+    DateTimeOffset? RetryAt,
+    int? MappedRemotePort = null);
 
 /// <summary>What the dashboard shows, at one moment.</summary>
 /// <param name="Endpoint">The resolved Docker context; <c>null</c> until it is resolved.</param>

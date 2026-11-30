@@ -41,7 +41,7 @@ internal sealed class TunnelReconciler : IAsyncDisposable
     public async Task ReconcileAsync(IReadOnlySet<PublishedPort> publishedPorts, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(publishedPorts);
-        var desired = TunnelSpec.FromPublishedPorts(publishedPorts, _options.BindAddress);
+        var desired = TunnelSpec.FromPublishedPorts(publishedPorts, _options.BindAddress, _options.Maps);
         var containers = ContainersByPort(publishedPorts);
 
         await RemoveExitedTunnelsAsync(desired, containers).ConfigureAwait(false);
@@ -54,12 +54,11 @@ internal sealed class TunnelReconciler : IAsyncDisposable
         foreach (var spec in diff.ToRemove.OrderBy(spec => spec.LocalPort))
         {
             await CloseAsync(spec).ConfigureAwait(false);
-            Log.TunnelClosed(_logger, spec.LocalPort, ContainerOf(_containers, spec));
+            ReportClosed(spec);
         }
 
         _containers = containers;
         _retry.Retain(desired);
-
         foreach (var spec in diff.ToAdd.Where(_retry.IsDue).OrderBy(spec => spec.LocalPort))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -86,7 +85,7 @@ internal sealed class TunnelReconciler : IAsyncDisposable
         }
         catch (DockerPortMirrorException ex)
         {
-            ReportFailure(spec, ex.Message);
+            ReportFailure(spec, ContainerOf(_containers, spec), ex.Message);
         }
     }
 
@@ -99,21 +98,29 @@ internal sealed class TunnelReconciler : IAsyncDisposable
             if (desired.Contains(spec))
                 ReportFailure(spec, ContainerOf(containers, spec), $"tunnel exited: {exit.Reason}");
             else
-                Log.TunnelClosed(_logger, spec.LocalPort, ContainerOf(_containers, spec));
+                ReportClosed(spec);
         }
     }
 
-    private void ReportFailure(TunnelSpec spec, string reason) => ReportFailure(spec, ContainerOf(_containers, spec), reason);
+    private void ReportClosed(TunnelSpec spec) =>
+        Log.TunnelClosed(_logger, spec.LocalPort, ContainerOf(_containers, spec), RemappedDestination(spec));
 
     private void ReportFailure(TunnelSpec spec, string container, string reason)
     {
         var decision = _retry.Fail(spec, reason);
         var retrySeconds = (int)Math.Ceiling(decision.Delay.TotalSeconds);
+        var destination = RemappedDestination(spec);
         if (decision.IsNewState)
-            Log.TunnelFailed(_logger, spec.LocalPort, container, reason, retrySeconds);
+            Log.TunnelFailed(_logger, spec.LocalPort, container, reason, retrySeconds, destination);
         else
-            Log.TunnelStillFailing(_logger, spec.LocalPort, container, decision.Failures, reason, retrySeconds);
+            Log.TunnelStillFailing(_logger, spec.LocalPort, container, decision.Failures, reason, retrySeconds, destination);
     }
+
+    private static int? MappedRemotePort(TunnelSpec spec) => spec.LocalPort == spec.RemotePort ? null : spec.RemotePort;
+
+    private static string? RemappedDestination(TunnelSpec spec) => MappedRemotePort(spec) is null ? null : RemoteEndpoint(spec);
+
+    private static string RemoteEndpoint(TunnelSpec spec) => $"{spec.RemoteHost}:{spec.RemotePort}";
 
     /// <summary>Publishes every wanted port: open when its tunnel is live, otherwise retrying with its last failure.</summary>
     private void PublishStatus(IReadOnlySet<TunnelSpec> desired)
@@ -122,13 +129,14 @@ internal sealed class TunnelReconciler : IAsyncDisposable
         foreach (var spec in desired.OrderBy(spec => spec.LocalPort))
         {
             var container = ContainerOf(_containers, spec);
-            var remote = $"{spec.RemoteHost}:{spec.RemotePort}";
+            var remote = RemoteEndpoint(spec);
+            var mappedPort = MappedRemotePort(spec);
             if (_tunnels.TryGetValue(spec, out var tunnel))
-                ports.Add(new PortStatus(spec.LocalPort, container, remote, tunnel.Via, PortState.Open, null, null));
+                ports.Add(new PortStatus(spec.LocalPort, container, remote, tunnel.Via, PortState.Open, null, null, mappedPort));
             else if (_retry.TryGetPending(spec, out var reason, out var retryAt))
-                ports.Add(new PortStatus(spec.LocalPort, container, remote, "", PortState.Retrying, reason, retryAt));
+                ports.Add(new PortStatus(spec.LocalPort, container, remote, "", PortState.Retrying, reason, retryAt, mappedPort));
             else
-                ports.Add(new PortStatus(spec.LocalPort, container, remote, "", PortState.Retrying, null, null));
+                ports.Add(new PortStatus(spec.LocalPort, container, remote, "", PortState.Retrying, null, null, mappedPort));
         }
 
         _status.SetPorts(ports);
@@ -147,7 +155,7 @@ internal sealed class TunnelReconciler : IAsyncDisposable
                     .Order(StringComparer.Ordinal)));
 
     private static string ContainerOf(Dictionary<int, string> containers, TunnelSpec spec) =>
-        containers.GetValueOrDefault(spec.LocalPort, "");
+        containers.GetValueOrDefault(spec.RemotePort, "");
 
     private async Task CloseAsync(TunnelSpec spec)
     {

@@ -46,6 +46,33 @@ internal static class MirrorCommand
                 result.AddError(error);
             }
         });
+        var map = new Option<string[]>("--map")
+        {
+            Description = "Mirror a published remote host port on a different local port. Repeat for each mapping.",
+            HelpName = "remote:local",
+            Arity = ArgumentArity.OneOrMore,
+            AllowMultipleArgumentsPerToken = false,
+        };
+        map.Validators.Add(result =>
+        {
+            if (result.Tokens.Count != result.IdentifierTokenCount)
+                result.AddError("Each --map requires one <remote>:<local> value.");
+
+            var seen = new HashSet<int>();
+            foreach (var token in result.Tokens)
+            {
+                if (token.Value.Split(':') is not [var remote, var local]
+                    || !PortMapping.TryParsePort(remote, out var remotePort)
+                    || !PortMapping.TryParsePort(local, out _))
+                {
+                    result.AddError($"Invalid --map value '{token.Value}': expected <remote>:<local> using {PortMapping.PortSyntax}.");
+                }
+                else if (!seen.Add(remotePort))
+                {
+                    result.AddError($"Remote port {remote} is specified more than once with --map.");
+                }
+            }
+        });
         var verbose = new Option<bool>("--verbose", "-v")
         {
             Description = "Show SSH and Docker diagnostics, and stack traces of unexpected errors.",
@@ -79,6 +106,7 @@ internal static class MirrorCommand
             sshTarget,
             bind,
             poll,
+            map,
             verbose,
             noDashboard,
             config,
@@ -101,7 +129,8 @@ internal static class MirrorCommand
                 parseResult.GetValue(config),
                 parseResult.GetValue(noDashboard),
                 parseResult.GetValue(theme),
-                parseResult.GetValue(generateTheme)),
+                parseResult.GetValue(generateTheme),
+                parseResult.GetResult(map) is null ? null : parseResult.GetValue(map)),
             cancellationToken));
 
         return root;

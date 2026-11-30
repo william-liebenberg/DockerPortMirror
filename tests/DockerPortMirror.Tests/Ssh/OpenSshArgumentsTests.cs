@@ -6,10 +6,12 @@ namespace DockerPortMirror.Tests.Ssh;
 
 public sealed class OpenSshArgumentsTests
 {
-    [Fact]
-    public void Forward_arguments_are_built()
+    [Theory]
+    [InlineData(5432)]
+    [InlineData(15432)]
+    public void Forward_arguments_are_built(int localPort)
     {
-        var spec = new TunnelSpec("127.0.0.1", 5432, IPAddress.Loopback, 5432);
+        var spec = new TunnelSpec("127.0.0.1", localPort, IPAddress.Loopback, 5432);
 
         var arguments = OpenSshArguments.ForTunnel(new SshTarget("macdocker"), spec, verbose: false);
 
@@ -21,7 +23,7 @@ public sealed class OpenSshArgumentsTests
                 "-o", "ServerAliveInterval=30",
                 "-o", "ServerAliveCountMax=3",
                 "-o", "ConnectTimeout=10",
-                "-L", "127.0.0.1:5432:127.0.0.1:5432",
+                "-L", $"127.0.0.1:{localPort}:127.0.0.1:5432",
                 "--", "macdocker",
             ],
             arguments);

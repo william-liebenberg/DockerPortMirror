@@ -59,4 +59,21 @@ public sealed class TunnelSpecTests
 
         Assert.Equal("[::1]", spec.RemoteHost);
     }
+
+    [Fact]
+    public void Mappings_change_only_the_local_port_of_published_host_ports()
+    {
+        var specs = TunnelSpec.FromPublishedPorts(
+            [Port("0.0.0.0", 5432), Port("::", 5432), Port("192.168.1.5", 8080), Port("::1", 15432)],
+            "localhost",
+            new Dictionary<string, string> { ["5432"] = "15432", ["8080"] = "18080", ["9000"] = "19000" });
+
+        Assert.Equal(
+            [
+                new TunnelSpec("localhost", 15432, IPAddress.Loopback, 5432),
+                new TunnelSpec("localhost", 18080, IPAddress.Parse("192.168.1.5"), 8080),
+                new TunnelSpec("localhost", 15432, IPAddress.IPv6Loopback, 15432),
+            ],
+            specs.OrderBy(spec => spec.RemotePort));
+    }
 }
