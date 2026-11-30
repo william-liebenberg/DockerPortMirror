@@ -11,7 +11,7 @@ public sealed class ThemeStartupTests
     [InlineData(true)]
     public async Task Generate_theme_writes_the_default_and_exits_without_mirroring(bool withConfig)
     {
-        var directory = Directory.CreateTempSubdirectory();
+        var directory = CreateTempDirectory();
         try
         {
             var args = new List<string> { "--generate-theme" };
@@ -41,7 +41,7 @@ public sealed class ThemeStartupTests
     [InlineData(true)]
     public async Task Generate_theme_does_not_replace_an_existing_destination(bool isDirectory)
     {
-        var directory = Directory.CreateTempSubdirectory();
+        var directory = CreateTempDirectory();
         try
         {
             var path = Path.Combine(directory.FullName, "theme.json");
@@ -73,7 +73,7 @@ public sealed class ThemeStartupTests
     [Fact]
     public async Task Generate_theme_rolls_back_a_partial_write_and_allows_retry()
     {
-        var directory = Directory.CreateTempSubdirectory();
+        var directory = CreateTempDirectory();
         try
         {
             var path = Path.Combine(directory.FullName, "theme.json");
@@ -109,7 +109,7 @@ public sealed class ThemeStartupTests
     public async Task Generate_theme_reports_a_subprocess_write_failure_without_publishing()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "This test uses a Linux file-size limit.");
-        var directory = Directory.CreateTempSubdirectory();
+        var directory = CreateTempDirectory();
         try
         {
             var path = Path.Combine(directory.FullName, "theme.json");
@@ -130,7 +130,7 @@ public sealed class ThemeStartupTests
     [Fact]
     public async Task Concurrent_generators_publish_only_one_complete_theme()
     {
-        var directory = Directory.CreateTempSubdirectory();
+        var directory = CreateTempDirectory();
         try
         {
             var path = Path.Combine(directory.FullName, "theme.json");
@@ -150,7 +150,7 @@ public sealed class ThemeStartupTests
     [Fact]
     public async Task Conflicting_theme_options_do_not_generate_a_file()
     {
-        var directory = Directory.CreateTempSubdirectory();
+        var directory = CreateTempDirectory();
         try
         {
             File.WriteAllText(Path.Combine(directory.FullName, "custom.json"), "{}");
@@ -174,7 +174,7 @@ public sealed class ThemeStartupTests
     [InlineData(true, """{"\uDC00":"#123456"}""", "A property name contains invalid Unicode")]
     public async Task Invalid_theme_is_reported_before_configuration_or_mirroring(bool noDashboard, string json, string message)
     {
-        var directory = Directory.CreateTempSubdirectory();
+        var directory = CreateTempDirectory();
         try
         {
             var theme = Path.Combine(directory.FullName, "theme.json");
@@ -198,6 +198,36 @@ public sealed class ThemeStartupTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public void Test_directory_resolves_symlinked_ancestors()
+    {
+        Assert.SkipUnless(!OperatingSystem.IsWindows(), "Creating directory symlinks may require Windows privileges.");
+        var directory = CreateTempDirectory();
+        try
+        {
+            var target = Directory.CreateDirectory(Path.Combine(directory.FullName, "target"));
+            var nested = Directory.CreateDirectory(Path.Combine(target.FullName, "nested"));
+            var link = Directory.CreateSymbolicLink(Path.Combine(directory.FullName, "link"), target.FullName);
+
+            Assert.Equal(nested.FullName, ResolveDirectory(new DirectoryInfo(Path.Combine(link.FullName, "nested"))));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static DirectoryInfo CreateTempDirectory() => new(ResolveDirectory(Directory.CreateTempSubdirectory()));
+
+    private static string ResolveDirectory(DirectoryInfo directory)
+    {
+        if (directory.Parent is null)
+            return directory.FullName;
+
+        var path = Path.Combine(ResolveDirectory(directory.Parent), directory.Name);
+        return new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? path;
     }
 
     private static Task<(int ExitCode, string Output, string Error)> RunAsync(DirectoryInfo directory, params string[] args) =>
