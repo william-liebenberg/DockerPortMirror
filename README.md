@@ -72,13 +72,14 @@ dockerportmirror
 ```
 
 In a terminal it shows a neon-themed live dashboard topped by a DockerPortMirror figlet with a purple-to-pink gradient
-(monochrome on terminals without color). Below the connection panel, the full-width Mirrored ports panel is followed
-by the full-width Log panel at every terminal width. The ports heading always shows the total count, and a note
-shows how many port rows did not fit. Widen the terminal to see more of each line, or make it taller to see more
-port rows and recent logs.
+(monochrome on terminals without color). Below the figlet, the dashboard shows one general and one Aspire punchline,
+selected at random for the session, followed by the repository URL, author, and MIT license. Below the connection
+panel, the full-width Mirrored ports panel is followed by the full-width Log panel at every terminal width. The ports
+heading shows the total count even when some ports are hidden. If there is room, a note shows how many ports did not
+fit. Widen the terminal to see more of each line, or make it taller to see more port rows and recent logs.
 Very short terminals can still cut off the bottom of the dashboard.
 Use `dockerportmirror --no-dashboard` to print one line per event instead.
-The panels are shown below without the banner.
+The panels are shown below without the banner and project information.
 
 ```text
 ╭─ DockerPortMirror 1.2.0 ──────────────────────────────────────────────────────╮

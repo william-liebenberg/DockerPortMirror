@@ -10,49 +10,80 @@ using Spectre.Console.Rendering;
 namespace DockerPortMirror.Dashboard;
 
 /// <summary>
-/// Draws the banner and connection details above full-width panels for mirrored ports and recent logs,
-/// stacked in that order.
+/// Draws the banner, project information and connection details above full-width panels for mirrored ports
+/// and recent logs, stacked in that order.
 /// </summary>
-internal sealed class DashboardView(DashboardTheme theme)
+internal sealed class DashboardView(DashboardTheme theme, int width)
 {
     /// <summary>The rendered view keeps at least this many log lines when available, even if the live frame is cropped.</summary>
     public const int MinimumLogLines = 3;
 
     private const int MinimumWidth = 20;
+    private const int MinimumPortTableWidth = 36;
     private const int PanelWidthOverhead = 4; // Borders and horizontal padding.
     private const int PanelHeightOverhead = 2; // Top and bottom borders.
     private const int MaximumContainerWidth = 24;
     private const int ColumnGap = 1;
     private const string Gap = "    ";
+    private const string Author = "Author: William Liebenberg";
+    private const string License = "License: MIT";
+    private const string CompactAttribution = Author + Gap + License;
 
     private static readonly Symbols UnicodeSymbols = new("●", "✗", "❌", "…");
     private static readonly Symbols FallbackSymbols = new("\U0001F7E2", "x", "x", "...");
 
-    public static IRenderable Render(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile, DashboardTheme? theme = null) =>
-        new DashboardView(theme ?? DashboardTheme.Default).RenderFrame(options, snapshot, log, now, profile);
+    public static IRenderable Render(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile, DashboardPunchline punchline, DashboardTheme? theme = null)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return new DashboardView(theme ?? DashboardTheme.Default, profile.Width)
+            .RenderFrame(options, snapshot, log, now, profile, punchline);
+    }
 
-    private DashboardSurface RenderFrame(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile)
+    private DashboardSurface RenderFrame(MirrorOptions options, MirrorSnapshot snapshot, IReadOnlyList<LogLine> log, DateTimeOffset now, Profile profile, DashboardPunchline punchline)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(log);
-        ArgumentNullException.ThrowIfNull(profile);
 
         var symbols = profile.Capabilities.Unicode ? UnicodeSymbols : FallbackSymbols;
-        var width = Math.Max(profile.Width, MinimumWidth);
-        var inner = width - PanelWidthOverhead;
+        var inner = Math.Max(width, MinimumWidth) - PanelWidthOverhead;
         var banner = new GradientBanner(theme);
+        var projectInfo = ProjectInfo(punchline);
         var header = Header(options, snapshot, inner, symbols);
 
         // One line stays free when possible, so the live region never scrolls the terminal.
         var renderOptions = new RenderOptions(profile.Capabilities, new Size(width, profile.Height));
-        var available = profile.Height - 1 - HeightOf(banner, renderOptions, width) - HeightOf(header, renderOptions, width);
+        var projectInfoHeight = HeightOf(projectInfo, renderOptions, width);
+        var available = profile.Height - 1 - HeightOf(banner, renderOptions, width)
+            - projectInfoHeight - HeightOf(header, renderOptions, width);
         var reservedLogLines = Math.Clamp(log.Count, 1, MinimumLogLines);
-        var portsLines = Math.Max(1, available - 2 * PanelHeightOverhead - reservedLogLines);
+        var reservedRows = 2 * PanelHeightOverhead + reservedLogLines;
+
+        // Reclaim a row for ports when necessary without shortening the punchlines or dropping any metadata.
+        if (snapshot.Ports.Count > 0 && available - reservedRows < MinimumPortTableHeight(snapshot.Ports.Count)
+            && width >= CellWidth(CompactAttribution))
+        {
+            projectInfo = ProjectInfo(punchline, compact: true);
+            available += projectInfoHeight - HeightOf(projectInfo, renderOptions, width);
+        }
+
+        var portsLines = Math.Max(1, available - reservedRows);
         var ports = Ports(snapshot, now, portsLines, inner, symbols);
         var logLines = Math.Max(MinimumLogLines, available - HeightOf(ports, renderOptions, width) - PanelHeightOverhead);
-        return new DashboardSurface(new Rows(banner, header, ports, Log(log, logLines, inner, symbols)), theme.Background);
+        return new DashboardSurface(new Rows(banner, projectInfo, header, ports, Log(log, logLines, inner, symbols)), theme.Background);
     }
+
+    private Rows ProjectInfo(DashboardPunchline punchline, bool compact = false)
+    {
+        var general = WrappedText(punchline.General, theme.Content);
+        var aspire = WrappedText(punchline.Aspire, theme.Content);
+        var repository = WrappedText("Repository: https://github.com/william-liebenberg/DockerPortMirror", theme.Muted);
+        return compact
+            ? new Rows(general, aspire, repository, WrappedText(CompactAttribution, theme.Muted))
+            : new Rows(general, aspire, repository, WrappedText(Author, theme.Muted), WrappedText(License, theme.Muted));
+    }
+
+    private static Text WrappedText(string text, Color color) => new(text, new Style(color)) { Overflow = Overflow.Fold };
 
     private Panel Header(MirrorOptions options, MirrorSnapshot snapshot, int width, Symbols symbols)
     {
@@ -95,15 +126,20 @@ internal sealed class DashboardView(DashboardTheme theme)
     private Panel Panel(IRenderable body, string title, Color border) => new(body)
     {
         Header = new PanelHeader(Foreground(Markup.Escape(title.Trim()), theme.Title)),
-        Border = BoxBorder.Rounded,
+        // Even an empty rounded panel needs two cells for its corners.
+        Border = width < 2 ? BoxBorder.None : BoxBorder.Rounded,
+        Padding = width < 2 ? new Padding(0, 0) : new Padding(1, 0),
         BorderStyle = new Style(border),
         Expand = true,
     };
 
+    // A table needs a header, a port summary, and an omission line if there are undisplayed ports.
+    private static int MinimumPortTableHeight(int portCount) => portCount > 1 ? 3 : 2;
+
     private Rows PortTable(IReadOnlyList<PortStatus> ports, DateTimeOffset now, int height, int width, Symbols symbols)
     {
-        // A compact row keeps the port number and state readable when four columns would not fit.
-        var compact = width < 36;
+        // Skip the column headings if they would leave no room for a port summary.
+        var compact = width < MinimumPortTableWidth || height < MinimumPortTableHeight(ports.Count);
         var remaining = height - (compact ? 0 : 1);
         var visible = new List<PortRow>();
 
@@ -114,8 +150,8 @@ internal sealed class DashboardView(DashboardTheme theme)
             .ThenBy(port => port.LocalPort);
         foreach (var port in sorted)
         {
-            // Reserve an omission line when more ports follow. If only the summary fits, keep it without its detail.
-            var reserved = visible.Count + 1 < ports.Count ? 1 : 0;
+            // With just one row, prefer a real port to the omission line: the panel title already shows the total.
+            var reserved = height > 1 && visible.Count + 1 < ports.Count ? 1 : 0;
             if (remaining <= reserved)
                 break;
 
@@ -156,7 +192,7 @@ internal sealed class DashboardView(DashboardTheme theme)
                 var container = string.Equals(row.Port.Container, previous, StringComparison.Ordinal) ? "" : row.Container;
                 previous = row.Port.Container;
                 lines.Add(compact
-                    ? CompactPortLine(row.Port, container, now, width, symbols)
+                    ? CompactPortLine(row, container, now, width, symbols)
                     : Columns(container, row.Local, row.Remote, StatusText(row.Port, now, symbols, statusWidth),
                         row.Container == "-" ? theme.Muted : null, StatusColor(row.Port)));
                 if (row.Detail is { } detail)
@@ -173,14 +209,15 @@ internal sealed class DashboardView(DashboardTheme theme)
                 ], width, symbols);
         }
 
-        if (visible.Count < ports.Count)
+        if (visible.Count < ports.Count && remaining > 0)
             lines.Add(Line([new($"+{ports.Count - visible.Count} more ports", theme.Muted)], width, symbols));
         return new Rows(lines);
     }
 
-    private Markup CompactPortLine(PortStatus port, string name, DateTimeOffset now, int width, Symbols symbols)
+    private Markup CompactPortLine(PortRow row, string name, DateTimeOffset now, int width, Symbols symbols)
     {
-        var local = port.LocalPort.ToString(CultureInfo.InvariantCulture) + " ";
+        var port = row.Port;
+        var local = (width >= MinimumPortTableWidth ? row.Local : port.LocalPort.ToString(CultureInfo.InvariantCulture)) + " ";
         var available = width - local.Length;
         // Reserve a short name prefix and use a shorter state or countdown if the full label would crowd it out.
         var nameReserve = name.Length == 0 ? 0 : 1 + Math.Min(4, CellWidth(name));
