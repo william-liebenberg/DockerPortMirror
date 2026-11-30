@@ -4,14 +4,11 @@ using Spectre.Console.Rendering;
 
 namespace DockerPortMirror.Dashboard;
 
-/// <summary>Draws the application name as a figlet with one rainbow colour per row.</summary>
-internal sealed class RainbowBanner : Renderable
+/// <summary>Draws the application name as a figlet with a top-to-bottom purple-to-pink gradient.</summary>
+internal sealed class GradientBanner : Renderable
 {
-    private static readonly Style[] Rainbow =
-    [
-        new(Color.Red), new(Color.Orange1), new(Color.Yellow),
-        new(Color.Green), new(Color.Blue), new(Color.Purple),
-    ];
+    private static readonly Color Purple = new(0x80, 0x00, 0xFF);
+    private static readonly Color Pink = new(0xFF, 0x69, 0xB4);
 
     private readonly IRenderable _figlet = new FigletText(AppInfo.Name);
 
@@ -30,6 +27,11 @@ internal sealed class RainbowBanner : Renderable
             if (row > 0)
                 yield return Segment.LineBreak;
 
+            var progress = lines.Count > 1 ? (double)row / (lines.Count - 1) : 0;
+            var style = new Style(new Color(
+                Interpolate(Purple.R, Pink.R, progress),
+                Interpolate(Purple.G, Pink.G, progress),
+                Interpolate(Purple.B, Pink.B, progress)));
             var remaining = maxWidth;
             foreach (var segment in lines[row])
             {
@@ -38,9 +40,12 @@ internal sealed class RainbowBanner : Renderable
                 if (length == 0)
                     break;
 
-                yield return new Segment(segment.Text[..length], Rainbow[row % Rainbow.Length]);
+                yield return new Segment(segment.Text[..length], style);
                 remaining -= length;
             }
         }
     }
+
+    private static byte Interpolate(byte start, byte end, double progress) =>
+        (byte)Math.Round(start + (end - start) * progress);
 }
