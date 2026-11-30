@@ -14,10 +14,12 @@ public sealed class PortMappingDashboardTests
     private static readonly PortStatus Mapped = new(15432, "postgres", "127.0.0.1:5432", "me@dockerhost", PortState.Open, null, null, 5432);
     private static readonly PortStatus Unmapped = new(15432, "postgres", "127.0.0.1:15432", "me@dockerhost", PortState.Open, null, null);
 
-    [Fact]
-    public void Mapped_port_shows_distinct_local_and_remote_endpoints()
+    [Theory]
+    [InlineData(50)]
+    [InlineData(90)]
+    public void Mapped_port_shows_distinct_local_and_remote_endpoints_in_the_table(int width)
     {
-        using var console = new TestConsole().Width(90).Height(40).SupportsUnicode(true);
+        using var console = new TestConsole().Width(width).Height(40).SupportsUnicode(true);
         var endpoint = new DockerEndpoint("remote", "ssh://me@dockerhost", new SshTarget("me@dockerhost"));
         var snapshot = new MirrorSnapshot(endpoint, true, null, [Mapped]);
 
@@ -28,9 +30,10 @@ public sealed class PortMappingDashboardTests
     }
 
     [Theory]
-    [InlineData(20)]
-    [InlineData(32)]
-    public void Narrow_dashboard_shows_remote_endpoint_under_the_remapped_forward(int width)
+    [InlineData(20, "15432")]
+    [InlineData(32, "15432")]
+    [InlineData(40, "localhost:15432")]
+    public void Dashboard_stacks_the_mapped_destination_when_the_table_does_not_fit(int width, string local)
     {
         using var console = new TestConsole().Width(width).Height(40).SupportsUnicode(true);
         var snapshot = new MirrorSnapshot(null, true, null, [Mapped, Unmapped]);
@@ -41,9 +44,31 @@ public sealed class PortMappingDashboardTests
         var lines = console.Lines.ToArray();
         var destination = Array.FindIndex(lines, line => line.Contains("127.0.0.1:5432", StringComparison.Ordinal));
         Assert.True(destination > 0);
-        Assert.Matches(@"15432\s+\S+\s+● open", lines[destination - 1]);
-        Assert.Contains("15432 ● open", lines[destination + 1], StringComparison.Ordinal);
+        Assert.Matches($@" {local}\s+\S+\s+● open", lines[destination - 1]);
+        Assert.Contains($"{local} ● open", lines[destination + 1], StringComparison.Ordinal);
         Assert.DoesNotContain("127.0.0.1:15432", console.Output, StringComparison.Ordinal);
+        Assert.All(lines, line => Assert.True(new Segment(line).CellCount() <= width, line));
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(50)]
+    public void Retrying_mapping_keeps_endpoints_countdown_and_failure_reason(int width)
+    {
+        using var console = new TestConsole().Width(width).Height(40).SupportsUnicode(true);
+        var now = DateTimeOffset.UnixEpoch;
+        var retrying = Mapped with { State = PortState.Retrying, Reason = "Address already in use", RetryAt = now.AddSeconds(7) };
+        var snapshot = new MirrorSnapshot(null, true, null, [retrying, Unmapped]);
+
+        console.Write(DashboardView.Render(new MirrorOptions(), snapshot, [], now, console.Profile,
+            new DashboardPunchline("Remote Docker, local ports.", "Aspire on Windows, Docker on the Mac.")));
+
+        var lines = console.Lines.ToArray();
+        var destination = Array.FindIndex(lines, line => line.Contains("127.0.0.1:5432", StringComparison.Ordinal));
+        Assert.True(destination > 0);
+        Assert.Matches(@"localhost:15432\s+\S+\s+✗ retry in 7s", lines[destination - 1]);
+        Assert.Contains("Address already in use", lines[destination + 1], StringComparison.Ordinal);
+        Assert.Contains("localhost:15432 ● open", lines[destination + 2], StringComparison.Ordinal);
         Assert.All(lines, line => Assert.True(new Segment(line).CellCount() <= width, line));
     }
 

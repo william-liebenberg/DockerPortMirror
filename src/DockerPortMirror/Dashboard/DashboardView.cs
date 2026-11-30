@@ -136,10 +136,10 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
     // A table needs a header, a port summary, and an omission line if there are undisplayed ports.
     private static int MinimumPortTableHeight(int portCount) => portCount > 1 ? 3 : 2;
 
-    private Rows PortTable(IReadOnlyList<PortStatus> ports, DateTimeOffset now, int height, int width, Symbols symbols)
+    private Rows PortTable(IReadOnlyList<PortStatus> ports, DateTimeOffset now, int height, int width, Symbols symbols, bool forceCompact = false)
     {
         // Skip the column headings if they would leave no room for a port summary.
-        var compact = width < MinimumPortTableWidth || height < MinimumPortTableHeight(ports.Count);
+        var compact = forceCompact || width < MinimumPortTableWidth || height < MinimumPortTableHeight(ports.Count);
         var remaining = height - (compact ? 0 : 1);
         var visible = new List<PortRow>();
 
@@ -181,12 +181,20 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
                 localWidth = ColumnWidth("Local", visible.Select(row => row.Local));
                 remoteWidth = ColumnWidth("Remote", visible.Select(row => row.Remote));
                 var available = width - 3 * ColumnGap;
+                var mapped = visible.Where(row => row.Port.MappedRemotePort is not null).ToArray();
+                var minimumLocal = mapped.Length == 0 ? 5 : mapped.Max(row => CellWidth(row.Local));
+                var minimumRemote = mapped.Length == 0 ? 5 : Math.Max(5, mapped.Max(row => CellWidth(row.Remote)));
                 // Reserve room for the retry countdown before allocating space to long addresses and names.
-                var statusReserve = visible.Any(row => row.Port.State != PortState.Open) ? 17 : 6;
+                var statusReserve = visible.Any(row => row.Port.State != PortState.Open) ? 17
+                    : mapped.Length == 0 ? 6 : CellWidth($"{symbols.Ok} open");
                 var excess = Math.Max(0, containerWidth + localWidth + remoteWidth + statusReserve - available);
                 ReduceWidth(ref containerWidth, 5, ref excess);
-                ReduceWidth(ref remoteWidth, 5, ref excess);
-                ReduceWidth(ref localWidth, 5, ref excess);
+                ReduceWidth(ref remoteWidth, minimumRemote, ref excess);
+                ReduceWidth(ref localWidth, minimumLocal, ref excess);
+                // If a mapped endpoint would have to be clipped, lay out the rows again with room for stacked endpoints.
+                if (mapped.Length > 0 && excess > 0)
+                    return PortTable(ports, now, height, width, symbols, forceCompact: true);
+
                 statusWidth = available - containerWidth - localWidth - remoteWidth;
                 lines.Add(Columns("Container", "Local", "Remote", "Status", theme.Muted, theme.Muted, header: true));
             }
