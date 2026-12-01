@@ -155,6 +155,25 @@ public sealed class MirrorConfigurationTests : IDisposable
     }
 
     [Fact]
+    public void Environment_and_cli_can_replace_non_scalar_fields_in_a_selected_profile()
+    {
+        const string json = """
+            {
+              "Profiles": {
+                "office": { "Context": ["remote"], "PollSeconds": {} },
+                "other": { "SshTarget": {} }
+              }
+            }
+            """;
+        SetEnvironment("Context", "env-context");
+        var options = Load(json, new MirrorCommandLine(PollSeconds: 10, Profile: "office"));
+
+        Assert.Equal("env-context", options.Context);
+        Assert.Equal(10, options.PollSeconds);
+        Assert.Null(options.SshTarget);
+    }
+
+    [Fact]
     public void Only_effective_bind_and_poll_values_are_validated()
     {
         const string json = """{"Profiles":{"office":{"BindAddress":"0.0.0.0","PollSeconds":0}}}""";

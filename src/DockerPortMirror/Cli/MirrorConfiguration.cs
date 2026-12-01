@@ -15,26 +15,34 @@ internal static class MirrorConfiguration
         "DockerPortMirror",
         "config.json");
 
-    public static IConfigurationBuilder AddMirrorConfiguration(this IConfigurationBuilder configuration, MirrorCommandLine commandLine)
+    public static void AddMirrorConfiguration(this ConfigurationManager configuration, MirrorCommandLine commandLine)
     {
         ArgumentNullException.ThrowIfNull(commandLine);
         var path = commandLine.ConfigFile?.FullName ?? DefaultConfigFile;
         var optional = commandLine.ConfigFile is null;
-        if (commandLine.Profile is not { } name || string.Equals(name, "default", StringComparison.OrdinalIgnoreCase))
+        var name = commandLine.Profile;
+        IReadOnlyList<string> nonScalarFields = [];
+        if (name is null || string.Equals(name, "default", StringComparison.OrdinalIgnoreCase))
         {
             configuration.AddJsonFile(path, optional, reloadOnChange: false);
         }
         else
         {
-            AddNamedProfile(configuration, path, optional, name);
+            nonScalarFields = AddNamedProfile(configuration, path, optional, name);
         }
 
         configuration.AddEnvironmentVariables(EnvironmentPrefix);
         configuration.AddInMemoryCollection(commandLine.ToConfiguration());
-        return configuration;
+
+        // Only an effective non-scalar value is an error; higher-precedence sources can replace it.
+        foreach (var field in nonScalarFields)
+        {
+            if (configuration[field] is null)
+                throw new DockerPortMirrorException($"Invalid configuration. Field '{field}' in profile '{name}' in configuration file '{path}' must be a scalar value, not an object or array.");
+        }
     }
 
-    private static void AddNamedProfile(IConfigurationBuilder configuration, string path, bool optional, string name)
+    private static List<string> AddNamedProfile(IConfigurationBuilder configuration, string path, bool optional, string name)
     {
         DockerPortMirrorException UnknownProfile() => new($"Unknown profile '{name}' in configuration file '{path}'.");
 
@@ -68,12 +76,44 @@ internal static class MirrorConfiguration
         if (profile.ValueKind != JsonValueKind.Object)
             throw new DockerPortMirrorException($"Profile '{name}' in configuration file '{path}' must be a JSON object.");
 
-        // Missing session fields are not copied from the root, so binding leaves them at their defaults.
-        configuration.AddInMemoryCollection(
-            SelectSessionValues(profile, nameof(MirrorOptions.Context), nameof(MirrorOptions.SshTarget),
-                nameof(MirrorOptions.BindAddress), nameof(MirrorOptions.PollSeconds))
-            .Concat(SelectGlobalValues(file, nameof(MirrorOptions.Verbose), nameof(MirrorOptions.NoDashboard)))
-            .ToArray());
+        var selectedValues = new Dictionary<string, string?>();
+        var nonScalarFields = new List<string>();
+        AddSessionValue(nameof(MirrorOptions.Context));
+        AddSessionValue(nameof(MirrorOptions.SshTarget));
+        AddSessionValue(nameof(MirrorOptions.BindAddress));
+        AddSessionValue(nameof(MirrorOptions.PollSeconds));
+        AddGlobalValue(nameof(MirrorOptions.Verbose));
+        AddGlobalValue(nameof(MirrorOptions.NoDashboard));
+        configuration.AddInMemoryCollection(selectedValues);
+        return nonScalarFields;
+
+        void AddSessionValue(string key)
+        {
+            var value = GetObjectProperty(profile, key);
+            switch (value.ValueKind)
+            {
+                case JsonValueKind.Object:
+                case JsonValueKind.Array:
+                    nonScalarFields.Add(key);
+                    // Mask any earlier provider so only an environment or CLI override can satisfy the check.
+                    selectedValues.Add(key, null);
+                    break;
+                case JsonValueKind.String:
+                case JsonValueKind.Number:
+                case JsonValueKind.True:
+                case JsonValueKind.False:
+                    // Use the same scalar strings as the JSON configuration provider.
+                    selectedValues.Add(key, value.ToString());
+                    break;
+                    // Missing session values are not copied from the root; binding leaves them at their defaults.
+            }
+        }
+
+        void AddGlobalValue(string key)
+        {
+            if (file[key] is { } value)
+                selectedValues.Add(key, value);
+        }
     }
 
     private static JsonElement GetObjectProperty(JsonElement element, string name)
@@ -93,18 +133,4 @@ internal static class MirrorConfiguration
 
         return match;
     }
-
-    private static IEnumerable<KeyValuePair<string, string?>> SelectSessionValues(JsonElement profile, params string[] keys)
-    {
-        foreach (var key in keys)
-        {
-            var value = GetObjectProperty(profile, key);
-            // Use the same scalar strings as the JSON configuration provider.
-            if (value.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
-                yield return new KeyValuePair<string, string?>(key, value.ToString());
-        }
-    }
-
-    private static IEnumerable<KeyValuePair<string, string?>> SelectGlobalValues(ConfigurationManager file, params string[] keys) =>
-        keys.Select(key => new KeyValuePair<string, string?>(key, file[key])).Where(pair => pair.Value is not null);
 }
