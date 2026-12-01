@@ -67,6 +67,26 @@ public sealed class MirrorConfigurationTests : IDisposable
         Assert.True(options.NoDashboard);
     }
 
+    [Fact]
+    public void Colon_delimited_keys_do_not_supply_fields_to_an_existing_profile()
+    {
+        const string json = """
+            {
+              // Select only properties inside the Office object.
+              "profiles": {
+                "Office": { "context": "office-context" },
+                "office:SshTarget": "other-host",
+              },
+              "Profiles:office:PollSeconds": 99,
+            }
+            """;
+        var options = Load(json, new MirrorCommandLine(Profile: "office"));
+
+        Assert.Equal("office-context", options.Context);
+        Assert.Null(options.SshTarget);
+        Assert.Equal(MirrorOptions.DefaultPollSeconds, options.PollSeconds);
+    }
+
     [Theory]
     [InlineData("travel", "travel-context")]
     [InlineData("empty", null)]

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DockerPortMirror;
 using DockerPortMirror.Cli;
 using DockerPortMirror.Dashboard;
@@ -72,7 +73,7 @@ static async Task<int> RunAsync(MirrorCommandLine commandLine, CancellationToken
         await Console.Error.WriteLineAsync($"ERROR: {string.Join(" ", ex.Failures)}");
         return 1;
     }
-    catch (Exception ex) when (ex is InvalidDataException or FormatException
+    catch (Exception ex) when (ex is InvalidDataException or FormatException or JsonException
         || ex is InvalidOperationException { Source: "Microsoft.Extensions.Configuration.Binder" })
     {
         // A malformed configuration file or a value of the wrong type in configuration.

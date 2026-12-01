@@ -10,11 +10,18 @@ public sealed class ProfileStartupTests : IDisposable
 
     [Theory]
     [InlineData("""{"Profiles":{"other":{"Context":"remote"}}}""", "Unknown profile 'office'")]
+    [InlineData("""{"Profiles":{"office:Context":"remote"}}""", "Unknown profile 'office'")]
+    [InlineData("""{"Profiles:office:Context":"remote"}""", "Unknown profile 'office'")]
+    [InlineData("""{"Profiles":{"office":[{"Context":"remote"}]}}""", "Profile 'office'", "must be a JSON object")]
+    [InlineData("""{"Profiles":{"office":[]}}""", "Profile 'office'", "must be a JSON object")]
+    [InlineData("""{"Profiles":{"office":null}}""", "Profile 'office'", "must be a JSON object")]
+    [InlineData("""{"Profiles":{"office":"remote"}}""", "Profile 'office'", "must be a JSON object")]
+    [InlineData("""{"Profiles":{"office":{"Context":"one"},"Office":{"SshTarget":"two"}}}""", "Invalid configuration")]
     [InlineData("""{"Profiles":{"office":{"BindAddress":"0.0.0.0"}}}""", "bind address must be")]
     [InlineData("""{"Profiles":{"office":{"PollSeconds":0}}}""", "poll interval must be")]
     [InlineData("""{"Profiles":{"office":{"PollSeconds":"not an integer"}}}""", "Invalid configuration")]
     [InlineData("not JSON", "Invalid configuration")]
-    public async Task Profile_errors_exit_before_mirroring(string json, string message)
+    public async Task Profile_errors_exit_before_mirroring(string json, string message, string? detail = null)
     {
         File.WriteAllText(Path.Combine(_directory.FullName, "config.json"), json);
         var (exitCode, output, error) = await RunAsync("--config", "config.json", "--profile", "office", "--verbose");
@@ -22,6 +29,8 @@ public sealed class ProfileStartupTests : IDisposable
         Assert.Equal(1, exitCode);
         Assert.Contains("ERROR: ", error, StringComparison.Ordinal);
         Assert.Contains(message, error, StringComparison.Ordinal);
+        if (detail is not null)
+            Assert.Contains(detail, error, StringComparison.Ordinal);
         // With --verbose, ProcessRunner logs each command before attempting to start it.
         Assert.DoesNotContain("Running: ", output + error, StringComparison.Ordinal);
     }
