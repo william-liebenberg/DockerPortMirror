@@ -62,6 +62,11 @@ static async Task<int> RunAsync(MirrorCommandLine commandLine, CancellationToken
         await host.RunAsync(cancellationToken);
         return worker.ExitCode;
     }
+    catch (DockerPortMirrorException ex)
+    {
+        await Console.Error.WriteLineAsync($"ERROR: {ex.Message}");
+        return 1;
+    }
     catch (OptionsValidationException ex)
     {
         await Console.Error.WriteLineAsync($"ERROR: {string.Join(" ", ex.Failures)}");

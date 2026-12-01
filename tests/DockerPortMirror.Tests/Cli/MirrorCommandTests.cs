@@ -60,6 +60,29 @@ public sealed class MirrorCommandTests
     }
 
     [Fact]
+    public async Task Profile_is_parsed_but_not_merged_into_configuration()
+    {
+        var (exitCode, commandLine, _, _) = await InvokeAsync("--profile", "Office Host");
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(new MirrorCommandLine(Profile: "Office Host"), commandLine);
+        Assert.Empty(commandLine!.ToConfiguration());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("office:backup")]
+    public async Task Invalid_profile_names_fail_without_running(string name)
+    {
+        var (exitCode, commandLine, _, error) = await InvokeAsync("--profile", name);
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Null(commandLine);
+        Assert.Contains("--profile", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Theme_is_parsed_but_not_merged_into_configuration()
     {
         var path = Path.GetTempFileName();
@@ -126,6 +149,8 @@ public sealed class MirrorCommandTests
     [InlineData("--bind", "0.0.0.0")]
     [InlineData("--unknown")]
     [InlineData("--config", "no-such-file.json")]
+    [InlineData("--profile")]
+    [InlineData("--profile", "office", "--profile", "travel")]
     public async Task Invalid_options_fail_without_running(params string[] args)
     {
         var (exitCode, commandLine, _, error) = await InvokeAsync(args);
@@ -142,7 +167,9 @@ public sealed class MirrorCommandTests
 
         Assert.Equal(0, exitCode);
         Assert.Null(commandLine);
-        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--theme", "--generate-theme", "--version" })
+        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--profile", "--theme", "--generate-theme", "--version" })
             Assert.Contains(option, output, StringComparison.Ordinal);
+        Assert.Contains("flat settings", output, StringComparison.Ordinal);
+        Assert.Contains("override the file", output, StringComparison.Ordinal);
     }
 }

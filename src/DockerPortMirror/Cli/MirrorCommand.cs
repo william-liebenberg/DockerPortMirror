@@ -60,6 +60,19 @@ internal static class MirrorCommand
             HelpName = "path",
         };
         config.AcceptExistingOnly();
+        var profile = new Option<string?>("--profile")
+        {
+            Description = "Select one profile from the JSON file (case-insensitive). Default: the flat settings. " +
+                "Environment variables and explicit command-line settings override the file.",
+            HelpName = "name",
+        };
+        profile.Validators.Add(result =>
+        {
+            if (result.Tokens is [var token] && (string.IsNullOrWhiteSpace(token.Value) || token.Value.Contains(':')))
+                result.AddError("--profile requires a nonblank name that does not contain ':'.");
+            else if (result.Tokens.Count > 1)
+                result.AddError("--profile accepts only one name per run.");
+        });
         var theme = new Option<FileInfo>("--theme")
         {
             Description = "Dashboard theme file (JSON). Default: the built-in neon palette.",
@@ -82,6 +95,7 @@ internal static class MirrorCommand
             verbose,
             noDashboard,
             config,
+            profile,
             theme,
             generateTheme,
         };
@@ -101,7 +115,8 @@ internal static class MirrorCommand
                 parseResult.GetValue(config),
                 parseResult.GetValue(noDashboard),
                 parseResult.GetValue(theme),
-                parseResult.GetValue(generateTheme)),
+                parseResult.GetValue(generateTheme),
+                parseResult.GetValue(profile)),
             cancellationToken));
 
         return root;
