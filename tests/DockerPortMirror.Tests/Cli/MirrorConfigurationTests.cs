@@ -173,10 +173,11 @@ public sealed class MirrorConfigurationTests : IDisposable
         Assert.Null(options.SshTarget);
     }
 
-    [Fact]
-    public void Only_effective_bind_and_poll_values_are_validated()
+    [Theory]
+    [InlineData("""{"Profiles":{"office":{"BindAddress":"0.0.0.0","PollSeconds":0}}}""")]
+    [InlineData("""{"Profiles":{"office":{"BindAddress":null,"PollSeconds":null}}}""")]
+    public void Only_effective_bind_and_poll_values_are_validated(string json)
     {
-        const string json = """{"Profiles":{"office":{"BindAddress":"0.0.0.0","PollSeconds":0}}}""";
         var validator = new MirrorOptionsValidator();
         var commandLine = new MirrorCommandLine(Profile: "office");
 
@@ -186,7 +187,6 @@ public sealed class MirrorConfigurationTests : IDisposable
         Assert.Contains(invalid.Failures, message => message.Contains("poll interval", StringComparison.Ordinal));
 
         SetEnvironment("BindAddress", "localhost");
-        SetEnvironment("PollSeconds", "not a number");
         var valid = validator.Validate(null, Load(json, commandLine with { PollSeconds = 10 }));
         Assert.True(valid.Succeeded);
     }

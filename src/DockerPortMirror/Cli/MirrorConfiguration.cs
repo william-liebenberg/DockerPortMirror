@@ -98,6 +98,10 @@ internal static class MirrorConfiguration
                     // Mask any earlier provider so only an environment or CLI override can satisfy the check.
                     selectedValues.Add(key, null);
                     break;
+                case JsonValueKind.Null:
+                    // Preserve an explicit null for binding just as the JSON provider does.
+                    selectedValues.Add(key, null);
+                    break;
                 case JsonValueKind.String:
                 case JsonValueKind.Number:
                 case JsonValueKind.True:
@@ -105,7 +109,9 @@ internal static class MirrorConfiguration
                     // Use the same scalar strings as the JSON configuration provider.
                     selectedValues.Add(key, value.ToString());
                     break;
+                case JsonValueKind.Undefined:
                     // Missing session values are not copied from the root; binding leaves them at their defaults.
+                    break;
             }
         }
 
