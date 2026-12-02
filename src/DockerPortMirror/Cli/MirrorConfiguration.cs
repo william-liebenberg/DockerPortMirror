@@ -9,11 +9,26 @@ internal static class MirrorConfiguration
 {
     public const string EnvironmentPrefix = "DOCKERPORTMIRROR_";
 
-    /// <summary>The default configuration file: <c>%APPDATA%\DockerPortMirror\config.json</c> or <c>~/.config/DockerPortMirror/config.json</c>.</summary>
+    /// <summary>The default configuration file: <c>%APPDATA%\DockerPortMirror\config.json</c> or <c>$XDG_CONFIG_HOME/DockerPortMirror/config.json</c> (defaulting to <c>~/.config</c>).</summary>
     public static string DefaultConfigFile { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        GetConfigDirectory(),
         "DockerPortMirror",
         "config.json");
+
+    private static string GetConfigDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+            return Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+
+        var xdgConfigHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        if (!string.IsNullOrEmpty(xdgConfigHome))
+            return xdgConfigHome;
+
+        var home = Environment.GetEnvironmentVariable("HOME");
+        if (string.IsNullOrEmpty(home))
+            home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return Path.Combine(home, ".config");
+    }
 
     public static void AddMirrorConfiguration(this ConfigurationManager configuration, MirrorCommandLine commandLine)
     {
