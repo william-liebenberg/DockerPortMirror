@@ -131,6 +131,49 @@ tunnel. `!` marks a port that could not be mirrored; it is reported again only i
 > [!NOTE]
 > The console output is meant for people and may change between versions; do not parse it in scripts.
 
+## Preview tunnels without opening them
+
+Use `--dry-run` to resolve the Docker context and SSH target, read published TCP ports once, and print the planned
+forwards in local port order. It uses the same configuration and port selection as live mirroring, then exits
+without starting the dashboard or opening any forwarding tunnels.
+
+```shell
+dockerportmirror --context remote --dry-run
+```
+
+```text
+Docker context: remote
+SSH target: me@dockerhost
+  127.0.0.1:8080 -> me@dockerhost -> 127.0.0.1:8080
+```
+
+For scripts, run `dockerportmirror --context remote --dry-run --json`. Stdout contains one JSON document:
+
+```json
+{
+  "context": "remote",
+  "sshTarget": "me@dockerhost",
+  "tunnels": [
+    {
+      "localBind": "127.0.0.1:8080",
+      "remoteAddress": "127.0.0.1:8080"
+    }
+  ]
+}
+```
+
+`context` and `sshTarget` are strings. `sshTarget` is the exact destination passed to OpenSSH for forwarding.
+`tunnels` is an array ordered by local port; each entry has string fields `localBind` and `remoteAddress` in
+address-and-port form, with IPv6 addresses bracketed (for example, `[::1]:8080`). When no ports would be mirrored,
+`tunnels` is `[]`. Diagnostics, including `--verbose` logs, go to stderr. Configuration or discovery failures
+exit with code 1 and write no plan to stdout.
+
+Docker discovery may connect over SSH to query the remote daemon. `ssh -G` resolves the forwarding target's
+SSH configuration without connecting to it, and no forwarding tunnel is opened. A successful preview does not
+check local port availability or guarantee that SSH forwarding will succeed.
+
+Both flags are command-line only, and `--json` requires `--dry-run`.
+
 ## Step-by-step: .NET Aspire in a Windows VM, Docker Desktop on the Mac
 
 This guide sets up the whole chain, from Docker Desktop on the Mac to Aspire on Windows:
@@ -304,6 +347,8 @@ Options:
   -v, --verbose          Show SSH and Docker diagnostics, and stack traces of unexpected errors.
   --no-dashboard         Print one line per event instead of the live dashboard. Automatic when output is redirected.
   --config <path>        Configuration file (JSON). Default: config.json in the user configuration folder, when it exists.
+  --dry-run              Show the planned tunnels once without opening any local forwards.
+  --json                 Write the tunnel plan as JSON. Requires --dry-run.
   --profile <name>       Select one named profile from the JSON file. Default: the flat settings.
   --theme <path>         Dashboard theme file (JSON). Default: the built-in neon palette.
   --generate-theme       Write the default palette to theme.json in the current directory and exit without mirroring.

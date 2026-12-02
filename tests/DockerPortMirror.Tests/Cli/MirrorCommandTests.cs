@@ -143,12 +143,26 @@ public sealed class MirrorCommandTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Preview_flags_are_invocation_only(bool json)
+    {
+        var (exitCode, commandLine, _, _) = await InvokeAsync(json ? ["--json", "--dry-run"] : ["--dry-run"]);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(new MirrorCommandLine(DryRun: true, Json: json), commandLine);
+        Assert.Empty(commandLine!.ToConfiguration());
+    }
+
+    [Theory]
     [InlineData("--poll", "0")]
     [InlineData("--poll", "abc")]
     [InlineData("--generate-theme", "--poll", "abc")]
     [InlineData("--bind", "0.0.0.0")]
     [InlineData("--unknown")]
     [InlineData("--config", "no-such-file.json")]
+    [InlineData("--json")]
+    [InlineData("--json", "--dry-run", "false")]
     [InlineData("--profile")]
     [InlineData("--profile", "office", "--profile", "travel")]
     public async Task Invalid_options_fail_without_running(params string[] args)
@@ -167,7 +181,7 @@ public sealed class MirrorCommandTests
 
         Assert.Equal(0, exitCode);
         Assert.Null(commandLine);
-        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--profile", "--theme", "--generate-theme", "--version" })
+        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--dry-run", "--json", "--profile", "--theme", "--generate-theme", "--version" })
             Assert.Contains(option, output, StringComparison.Ordinal);
         Assert.Contains("flat settings", output, StringComparison.Ordinal);
         Assert.Contains("override the file", output, StringComparison.Ordinal);

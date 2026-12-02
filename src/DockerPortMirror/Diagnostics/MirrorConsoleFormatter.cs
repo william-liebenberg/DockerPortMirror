@@ -79,19 +79,19 @@ internal sealed class MirrorConsoleFormatter : ConsoleFormatter, IDisposable
 internal static class MirrorConsoleLoggingExtensions
 {
     /// <summary>Logs to the console in the tool's own format; <paramref name="verbose"/> adds diagnostics and stack traces.</summary>
-    public static ILoggingBuilder AddMirrorConsole(this ILoggingBuilder logging, bool verbose)
+    public static ILoggingBuilder AddMirrorConsole(this ILoggingBuilder logging, bool verbose, bool standardErrorOnly = false)
     {
         logging.ClearProviders();
         logging.AddMirrorFilters(verbose);
         logging.AddConsole(options =>
         {
             options.FormatterName = MirrorConsoleFormatter.FormatterName;
-            options.LogToStandardErrorThreshold = LogLevel.Warning;
+            options.LogToStandardErrorThreshold = standardErrorOnly ? LogLevel.Trace : LogLevel.Warning;
         });
         logging.AddConsoleFormatter<MirrorConsoleFormatter, MirrorConsoleFormatterOptions>(options =>
         {
             options.IncludeExceptionDetails = verbose;
-            options.UseColors = !Console.IsOutputRedirected
+            options.UseColors = !(standardErrorOnly ? Console.IsErrorRedirected : Console.IsOutputRedirected)
                 && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
         });
         return logging;

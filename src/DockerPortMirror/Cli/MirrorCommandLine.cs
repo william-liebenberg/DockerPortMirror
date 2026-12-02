@@ -9,6 +9,8 @@ internal sealed record MirrorCommandLine(
     bool Verbose = false,
     FileInfo? ConfigFile = null,
     bool NoDashboard = false,
+    bool DryRun = false,
+    bool Json = false,
     FileInfo? ThemeFile = null,
     bool GenerateTheme = false,
     string? Profile = null)
