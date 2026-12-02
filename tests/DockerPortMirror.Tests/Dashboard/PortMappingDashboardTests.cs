@@ -91,4 +91,36 @@ public sealed class PortMappingDashboardTests
         Assert.Equal(height - 1, console.Lines.Count);
         Assert.All(messages, message => Assert.Contains(message, console.Output, StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData(true, 10, "✗ retry in 10s")]
+    [InlineData(true, 60, "✗ retry in 60s")]
+    [InlineData(false, 10, "x retry in 10s")]
+    [InlineData(false, 60, "x retry in 60s")]
+    public void Narrow_short_dashboard_puts_the_retry_countdown_on_its_own_line(bool unicode, int seconds, string status)
+    {
+        const int width = 20;
+        var now = DateTimeOffset.UnixEpoch;
+        var punchline = new DashboardPunchline("Remote Docker", "Local ports");
+        var options = new MirrorOptions();
+        string[] messages = ["First", "Second", "Third"];
+        var log = messages.Select(message => new LogLine(now, LogLevel.Information, 0, message)).ToArray();
+        using var baseline = new TestConsole().Width(width).Height(40).SupportsUnicode(unicode);
+        baseline.Write(DashboardView.Render(options, MirrorSnapshot.Empty, log, now, baseline.Profile, punchline));
+        // Leave only one row in the normal port budget, plus the frame's spare line.
+        var height = baseline.Lines.Count + 1;
+        using var console = new TestConsole().Width(width).Height(height).SupportsUnicode(unicode);
+        var retrying = new PortStatus(65534, "web", "127.0.0.1:65535", "", PortState.Retrying, "Address already in use", now.AddSeconds(seconds), 65535);
+        var snapshot = new MirrorSnapshot(null, true, null, [retrying]);
+
+        console.Write(DashboardView.Render(options, snapshot, log, now, console.Profile, punchline));
+
+        var lines = console.Lines.ToArray();
+        var pair = Array.FindIndex(lines, line => line.Contains("65534>65535 web", StringComparison.Ordinal));
+        Assert.True(pair >= 0);
+        Assert.Equal(status, lines[pair + 1].Trim('│', '|', ' '));
+        Assert.Equal(height, lines.Length);
+        Assert.All(messages, message => Assert.Contains(message, console.Output, StringComparison.Ordinal));
+        Assert.All(lines, line => Assert.True(new Segment(line).CellCount() <= width, line));
+    }
 }
