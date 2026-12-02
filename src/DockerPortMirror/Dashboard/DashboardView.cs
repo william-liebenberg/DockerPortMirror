@@ -166,7 +166,7 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
             if (pair is not null && port.State != PortState.Open)
             {
                 var statusWidth = width - pair.Length - 1;
-                if (CellWidth(StatusText(port, now, symbols, statusWidth)) > statusWidth)
+                if (CellWidth(StatusText(port, now, symbols, statusWidth, preferMarkedRetry: true)) > statusWidth)
                 {
                     // Borrow the frame's spare line only for the first summary, and give hidden ports priority.
                     if (remaining - reserved < 2 && visible.Count == 0 && hasSpareLine)
@@ -269,7 +269,7 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
         var available = width - local.Length;
         // With a port pair, prioritize the state over the name if only the short summary fits.
         var nameReserve = row.Pair is not null || name.Length == 0 ? 0 : 1 + Math.Min(4, CellWidth(name));
-        var status = StatusText(port, now, symbols, available - nameReserve, squeezeCountdown: row.Pair is not null);
+        var status = StatusText(port, now, symbols, available - nameReserve, preferMarkedRetry: row.Pair is not null, squeezeRetry: row.Pair is not null);
         if (row.Pair is not null && port.State == PortState.Open && CellWidth(status) > available)
             status = "open";
         var remaining = available - CellWidth(status);
@@ -305,7 +305,7 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
         return text + new string(' ', width - CellWidth(text) + ColumnGap);
     }
 
-    private static string StatusText(PortStatus port, DateTimeOffset now, Symbols symbols, int width = int.MaxValue, bool squeezeCountdown = false)
+    private static string StatusText(PortStatus port, DateTimeOffset now, Symbols symbols, int width = int.MaxValue, bool preferMarkedRetry = false, bool squeezeRetry = false)
     {
         if (port.State == PortState.Open)
             return $"{symbols.Ok} open";
@@ -315,11 +315,14 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
 
         var seconds = Math.Max(0, (int)Math.Ceiling((retryAt - now).TotalSeconds));
         if (seconds == 0)
-            return FitStatus($"{symbols.Failed} retrying", "retry");
+        {
+            var retrying = $"{symbols.Failed} retrying";
+            return FitStatus(retrying, squeezeRetry ? symbols.Failed + "due" : preferMarkedRetry ? retrying : "retry");
+        }
 
         var countdown = seconds.ToString(CultureInfo.InvariantCulture) + "s";
         var status = FitStatus($"{symbols.Failed} retry in {countdown}", $"{symbols.Failed} {countdown}");
-        return squeezeCountdown && CellWidth(status) > width ? symbols.Failed + countdown : status;
+        return squeezeRetry && CellWidth(status) > width ? symbols.Failed + countdown : status;
 
         string FitStatus(string full, string compact) => CellWidth(full) <= width ? full : compact;
     }

@@ -93,11 +93,13 @@ public sealed class PortMappingDashboardTests
     }
 
     [Theory]
+    [InlineData(true, 0, "✗ retrying")]
     [InlineData(true, 10, "✗ retry in 10s")]
     [InlineData(true, 60, "✗ retry in 60s")]
+    [InlineData(false, 0, "x retrying")]
     [InlineData(false, 10, "x retry in 10s")]
     [InlineData(false, 60, "x retry in 60s")]
-    public void Narrow_short_dashboard_puts_the_retry_countdown_on_its_own_line(bool unicode, int seconds, string status)
+    public void Narrow_short_dashboard_puts_the_retry_status_on_its_own_line(bool unicode, int seconds, string status)
     {
         const int width = 20;
         var now = DateTimeOffset.UnixEpoch;
@@ -125,13 +127,19 @@ public sealed class PortMappingDashboardTests
     }
 
     [Theory]
-    [InlineData(true, 0, "✗60s")]
-    [InlineData(true, 1, "✗60s")]
-    [InlineData(true, 2, "✗ retry in 60s")]
-    [InlineData(false, 0, "x60s")]
-    [InlineData(false, 1, "x60s")]
-    [InlineData(false, 2, "x retry in 60s")]
-    public void Narrow_multiport_dashboard_preserves_logs_and_counts_hidden_ports_when_there_is_room(bool unicode, int extraRows, string status)
+    [InlineData(true, 0, 0, "✗due")]
+    [InlineData(true, 0, 1, "✗due")]
+    [InlineData(true, 0, 2, "✗ retrying")]
+    [InlineData(true, 60, 0, "✗60s")]
+    [InlineData(true, 60, 1, "✗60s")]
+    [InlineData(true, 60, 2, "✗ retry in 60s")]
+    [InlineData(false, 0, 0, "xdue")]
+    [InlineData(false, 0, 1, "xdue")]
+    [InlineData(false, 0, 2, "x retrying")]
+    [InlineData(false, 60, 0, "x60s")]
+    [InlineData(false, 60, 1, "x60s")]
+    [InlineData(false, 60, 2, "x retry in 60s")]
+    public void Narrow_multiport_dashboard_preserves_logs_and_counts_hidden_ports_when_there_is_room(bool unicode, int seconds, int extraRows, string status)
     {
         const int width = 20;
         var now = DateTimeOffset.UnixEpoch;
@@ -144,7 +152,7 @@ public sealed class PortMappingDashboardTests
         // The baseline is the height needed for one port row and three logs, with no spare row.
         var height = baseline.Lines.Count + extraRows;
         using var console = new TestConsole().Width(width).Height(height).SupportsUnicode(unicode);
-        var retrying = new PortStatus(65534, "api", "127.0.0.1:65535", "", PortState.Retrying, "Address already in use", now.AddSeconds(60), 65535);
+        var retrying = new PortStatus(65534, "api", "127.0.0.1:65535", "", PortState.Retrying, "Address already in use", now.AddSeconds(seconds), 65535);
         var snapshot = new MirrorSnapshot(null, true, null, [retrying, Mapped, Unmapped]);
 
         console.Write(DashboardView.Render(options, snapshot, log, now, console.Profile, punchline));
