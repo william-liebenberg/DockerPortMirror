@@ -71,13 +71,15 @@ docker context use remote
 dockerportmirror
 ```
 
-In a terminal it shows a live dashboard topped by a rainbow DockerPortMirror figlet (monochrome on terminals
-without color). Below the connection panel, the full-width Mirrored ports panel is followed by the full-width Log
-panel at every terminal width. The ports heading always shows the total count, and a note shows how many port rows
-did not fit. Widen the terminal to see more of each line, or make it taller to see more port rows and recent logs.
+In a terminal it shows a neon-themed live dashboard topped by a DockerPortMirror figlet with a purple-to-pink gradient
+(monochrome on terminals without color). Below the figlet, the dashboard shows one general and one Aspire punchline,
+selected at random for the session, followed by the repository URL, author, and MIT license. Below the connection
+panel, the full-width Mirrored ports panel is followed by the full-width Log panel at every terminal width. The ports
+heading shows the total count even when some ports are hidden. If there is room, a note shows how many ports did not
+fit. Widen the terminal to see more of each line, or make it taller to see more port rows and recent logs.
 Very short terminals can still cut off the bottom of the dashboard.
 Use `dockerportmirror --no-dashboard` to print one line per event instead.
-The panels are shown below without the banner.
+The panels are shown below without the banner and project information.
 
 ```text
 ╭─ DockerPortMirror 1.2.0 ──────────────────────────────────────────────────────╮
@@ -347,6 +349,9 @@ Options:
   --config <path>        Configuration file (JSON). Default: config.json in the user configuration folder, when it exists.
   --dry-run              Show the planned tunnels once without opening any local forwards.
   --json                 Write the tunnel plan as JSON. Requires --dry-run.
+  --profile <name>       Select one named profile from the JSON file. Default: the flat settings.
+  --theme <path>         Dashboard theme file (JSON). Default: the built-in neon palette.
+  --generate-theme       Write the default palette to theme.json in the current directory and exit without mirroring.
   -?, -h, --help         Show help and usage information
   --version              Show version information
 ```
@@ -373,12 +378,89 @@ environment variables, which win over the file.
 The file is `--config <path>`, or else, when it exists, `config.json` in the user configuration folder:
 `%APPDATA%\DockerPortMirror\config.json` on Windows, `~/.config/DockerPortMirror/config.json` on Linux and macOS.
 
+### Named profiles
+
+Save settings for several hosts under `Profiles`. Without `--profile`, or with `--profile default`, the flat
+settings at the root of the file still apply. `default` is reserved for those flat settings.
+
 ```json
 {
   "Context": "remote",
-  "PollSeconds": 5
+  "PollSeconds": 5,
+  "NoDashboard": false,
+  "Profiles": {
+    "office": {
+      "Context": "office-docker",
+      "SshTarget": "office-host",
+      "BindAddress": "localhost",
+      "PollSeconds": 10
+    },
+    "lab": {
+      "Context": "lab-docker"
+    }
+  }
 }
 ```
+
+```shell
+dockerportmirror --profile office
+dockerportmirror --config ./hosts.json --profile lab --poll 3
+dockerportmirror --profile default
+```
+
+Profile names are case-insensitive and cannot be blank or contain `:`. An unknown name is an error. Only one profile
+is active per run. A named profile supplies `Context`, `SshTarget`, `BindAddress`, and `PollSeconds`; anything omitted
+uses the built-in defaults, not the flat settings. `Verbose` and `NoDashboard` stay at the root and apply to any
+profile. The root-level environment variables in the table override the file settings, then explicit CLI options take
+precedence over both.
+
+## Dashboard theme
+
+Run `dockerportmirror --generate-theme` to write an editable `theme.json` with the complete built-in palette in
+the current directory. The command exits without starting mirroring. If `theme.json` already exists, the command
+fails and leaves it unchanged. Move or rename the existing file before generating another one. Do not combine
+`--generate-theme` with `--theme`.
+
+Edit the generated file and load it with `dockerportmirror --theme ./theme.json`. You can rename it and pass the
+new path, for example `dockerportmirror --theme ./ocean.json`. Relative paths are resolved from the current working
+directory. Theme files are loaded once at startup and are not discovered automatically or merged with `--config`
+or environment variables.
+
+The theme is a flat JSON object. Property names are case-sensitive; every supplied value must be a color string
+in `#RRGGBB` format (hex digits may be upper- or lowercase). Omitted properties keep their defaults, so `{}` uses
+the built-in palette unchanged. `Background` defaults to black and applies to the banner and panels, not the rest
+of the terminal. Choose foreground colors, including both banner gradient endpoints, that contrast with your
+chosen background. Terminals without color keep their own foreground and background.
+
+| Property | Default | Applies to |
+| --- | --- | --- |
+| `Background` | `#000000` | Background of all rendered dashboard cells |
+| `ConnectionBorder` | `#B060FF` | Connection panel border when there is no Docker error |
+| `PortsBorder` | `#00D9FF` | Mirrored ports panel border |
+| `LogBorder` | `#FF69B4` | Log panel border |
+| `Title` | `#FFB3F0` | All panel headings |
+| `Content` | `#F2E9FF` | Ordinary text |
+| `Muted` | `#A99BC2` | Labels, timestamps, column headings, and secondary text |
+| `Success` | `#00FF9C` | Reachable Docker, open ports, and tunnel-opened logs |
+| `Warning` | `#FFD166` | Connecting and starting states, warnings, and tunnel-closed logs |
+| `Error` | `#FF5277` | Docker errors and their connection border, failed ports, and error logs |
+| `FigletStart` | `#8000FF` | Top of the banner gradient |
+| `FigletEnd` | `#FF69B4` | Bottom of the banner gradient |
+
+For example, this changes only the ports border and banner gradient:
+
+```json
+{
+  "PortsBorder": "#57F5BC",
+  "FigletStart": "#7868FF",
+  "FigletEnd": "#57F5BC"
+}
+```
+
+A missing, unreadable, or invalid supplied file (including malformed JSON, unknown properties, or null values)
+produces an error on stderr and a nonzero exit before mirroring begins, even with `--no-dashboard` or redirected
+output. A valid theme affects only the live dashboard: Spectre.Console adapts the palette to terminal color
+support, and plain event output is unchanged.
 
 ## How it works
 

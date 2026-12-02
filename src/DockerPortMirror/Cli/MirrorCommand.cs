@@ -68,6 +68,29 @@ internal static class MirrorCommand
         {
             Description = "Write the tunnel plan as JSON. Requires --dry-run.",
         };
+        var profile = new Option<string?>("--profile")
+        {
+            Description = "Select one profile from the JSON file (case-insensitive). Default: the flat settings. " +
+                "Environment variables and explicit command-line settings override the file.",
+            HelpName = "name",
+        };
+        profile.Validators.Add(result =>
+        {
+            if (result.Tokens is [var token] && (string.IsNullOrWhiteSpace(token.Value) || token.Value.Contains(':')))
+                result.AddError("--profile requires a nonblank name that does not contain ':'.");
+            else if (result.Tokens.Count > 1)
+                result.AddError("--profile accepts only one name per run.");
+        });
+        var theme = new Option<FileInfo>("--theme")
+        {
+            Description = "Dashboard theme file (JSON). Default: the built-in neon palette.",
+            HelpName = "path",
+        };
+        theme.AcceptExistingOnly();
+        var generateTheme = new Option<bool>("--generate-theme")
+        {
+            Description = "Write the default palette to theme.json in the current directory and exit without mirroring. Never overwrites an existing file.",
+        };
 
         var root = new RootCommand(
             $"{AppInfo.Name} mirrors the TCP ports published on a remote Docker host (reached through an SSH Docker context) " +
@@ -82,6 +105,9 @@ internal static class MirrorCommand
             config,
             dryRun,
             json,
+            profile,
+            theme,
+            generateTheme,
         };
         root.Validators.Add(result =>
         {
@@ -92,6 +118,8 @@ internal static class MirrorCommand
             {
                 result.AddError("--json requires --dry-run.");
             }
+            if (result.GetResult(generateTheme) is { Implicit: false } && result.GetResult(theme) is not null)
+                result.AddError("--generate-theme cannot be combined with --theme.");
         });
 
         root.SetAction((parseResult, cancellationToken) => run(
@@ -104,7 +132,10 @@ internal static class MirrorCommand
                 parseResult.GetValue(config),
                 parseResult.GetValue(noDashboard),
                 parseResult.GetValue(dryRun),
-                parseResult.GetValue(json)),
+                parseResult.GetValue(json),
+                parseResult.GetValue(theme),
+                parseResult.GetValue(generateTheme),
+                parseResult.GetValue(profile)),
             cancellationToken));
 
         return root;

@@ -23,7 +23,10 @@ Changes since the original single-file version of the tool.
 - A live dashboard in the terminal (Spectre.Console): connection and Docker status, mirrored ports grouped by
   container with their status and retry countdown, and a log panel. `--no-dashboard` (`NoDashboard`,
   `DOCKERPORTMIRROR_NODASHBOARD`) keeps the line-by-line output, which is also used when the output is redirected.
-- A rainbow DockerPortMirror banner at the top of every dashboard frame.
+- A DockerPortMirror banner with a purple-to-pink gradient at the top of every dashboard frame.
+- Below the dashboard banner, a randomly selected pair of punchlines for each session, followed by the project
+  repository URL, author, and MIT license.
+- A neon theme for the live dashboard, with optional JSON color overrides through `--theme <path>`.
 - Tunnel status lines show the container that publishes the port.
 
 ### Changed

@@ -15,6 +15,10 @@ namespace DockerPortMirror.Tests.Dashboard;
 public sealed class DashboardViewTests
 {
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 10, 41, 30, TimeSpan.Zero);
+    private static readonly DashboardPunchline Punchline = new(
+        "Remote Docker, local ports.",
+        "Aspire on Windows, Docker on the Mac, localhost in between.");
+    private const string RepositoryUrl = "https://github.com/william-liebenberg/DockerPortMirror";
 
     private static readonly DockerEndpoint Endpoint = new("remote", "ssh://me@dockerhost", new SshTarget("me@dockerhost"));
 
@@ -26,41 +30,195 @@ public sealed class DashboardViewTests
 
     private static LogLine Line(string text, LogLevel level = LogLevel.Information, int eventId = 0) => new(Now, level, eventId, text);
 
-    private static string[] Render(MirrorSnapshot snapshot, IReadOnlyList<LogLine>? log = null, int width = 90, int height = 30, bool unicode = true)
+    private static string[] Render(MirrorSnapshot snapshot, IReadOnlyList<LogLine>? log = null, int width = 90, int height = 40, bool unicode = true)
     {
         using var console = new TestConsole().Width(width).Height(height).SupportsUnicode(unicode);
-        console.Write(DashboardView.Render(new MirrorOptions(), snapshot, log ?? [], Now, console.Profile));
+        console.Write(DashboardView.Render(new MirrorOptions(), snapshot, log ?? [], Now, console.Profile, Punchline));
         return console.Lines.Select(line => line.TrimEnd()).ToArray();
     }
 
     private static int IndexOf(string[] lines, string text) => Array.FindIndex(lines, line => line.Contains(text, StringComparison.Ordinal));
 
+    private static int ConnectionIndex(string[] lines) =>
+        Array.FindIndex(lines, line => line.StartsWith('╭'));
+
     [Fact]
-    public void Colorless_banner_spells_the_app_name_above_the_header()
+    public void Colorless_banner_is_followed_by_the_punchlines_and_project_details_before_the_connection_panel()
     {
         using var expected = new TestConsole().Width(120);
         expected.Write(new FigletText("DockerPortMirror"));
         var figlet = expected.Lines.Select(line => line.TrimEnd()).ToArray();
 
         using var console = new TestConsole().Width(120).Colors(ColorSystem.NoColors).EmitAnsiSequences();
-        console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, [], Now, console.Profile));
+        console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, [], Now, console.Profile, Punchline));
 
         var lines = console.Lines.Select(line => line.TrimEnd()).ToArray();
         Assert.Equal(figlet, lines[..figlet.Length]);
-        Assert.Contains(AppInfo.Name, lines[figlet.Length], StringComparison.Ordinal);
+        Assert.Equal([
+            Punchline.General, Punchline.Aspire, "Repository: " + RepositoryUrl, "Author: William Liebenberg", "License: MIT",
+        ], lines[figlet.Length..(figlet.Length + 5)]);
+        Assert.Contains(AppInfo.Name, lines[figlet.Length + 5], StringComparison.Ordinal);
         Assert.DoesNotContain("\x1b", console.Output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(20)]
+    [InlineData(40)]
+    public void Project_information_wraps_at_the_terminal_width_without_losing_text(int width)
+    {
+        var lines = Render(MirrorSnapshot.Empty, width: width, height: 80);
+        using var expected = new TestConsole().Width(120);
+        expected.Write(new FigletText(AppInfo.Name));
+        var first = expected.Lines.Count;
+        var last = Array.FindIndex(lines, first, line => line.StartsWith('╭'));
+
+        Assert.True(last > first + 5);
+        Assert.Equal(
+            WithoutSpaces(Punchline.General + Punchline.Aspire + "Repository: " + RepositoryUrl + "Author: William Liebenberg" + "License: MIT"),
+            WithoutSpaces(string.Concat(lines[first..last])));
+        Assert.All(lines, line => Assert.True(new Segment(line).CellCount() <= width, line));
+
+        static string WithoutSpaces(string text) => text.Replace(" ", "", StringComparison.Ordinal);
     }
 
     [Fact]
     public void Banner_uses_multiple_foreground_colors()
     {
+        using var console = new TestConsole().Width(120).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
+        console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, [], Now, console.Profile, Punchline));
+
+        string[] expected = ["128;0;255", "153;21;240", "179;42;225", "204;63;210", "230;84;195", "255;105;180"];
+        var banner = BannerRows(console);
+        Assert.Equal(expected.Length, banner.Length);
+        for (var row = 0; row < banner.Length; row++)
+        {
+            var colors = Regex.Matches(banner[row], @"\x1b\[38;2;(\d+;\d+;\d+);48;2;0;0;0m")
+                .Select(match => match.Groups[1].Value).Distinct();
+            Assert.Equal(expected[row], Assert.Single(colors));
+        }
+    }
+
+    [Fact]
+    public void Banner_uses_standard_foreground_colors_on_limited_color_terminals()
+    {
         using var console = new TestConsole().Width(120).Colors(ColorSystem.Standard).EmitAnsiSequences();
-        console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, [], Now, console.Profile));
-        var headerIndex = Array.FindIndex(console.Lines.ToArray(), line => line.Contains(AppInfo.Name, StringComparison.Ordinal));
-        Assert.True(headerIndex > 0);
-        var banner = string.Join('\n', console.Lines.Take(headerIndex));
-        var colors = Regex.Matches(banner, @"\x1b\[(?:3[0-7]|9[0-7])m").Select(match => match.Value).Distinct();
-        Assert.True(colors.Count() >= 4, banner);
+        console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, [], Now, console.Profile, Punchline));
+
+        Assert.All(BannerRows(console), row =>
+        {
+            Assert.Matches(@"\x1b\[(?:3[0-7]|9[0-7]);40m", row);
+            Assert.DoesNotContain("\x1b[38;", row, StringComparison.Ordinal);
+        });
+        Assert.DoesNotContain("48;2;", console.Output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, 0, 0, 0)]
+    [InlineData(true, 12, 34, 56)]
+    public void Every_dashboard_cell_has_a_background_independent_of_the_terminal_theme(bool custom, byte red, byte green, byte blue)
+    {
+        using var console = new TestConsole().Width(90).Height(30).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
+        var snapshot = new MirrorSnapshot(Endpoint, true, null, [Open(5432, "postgres")]);
+        var theme = custom ? DashboardTheme.Default with { Background = new Color(red, green, blue) } : null;
+        console.Write(DashboardView.Render(new MirrorOptions(), snapshot, [Line("Info")], Now, console.Profile, Punchline, theme));
+
+        var rows = console.Lines.Where(line => line.Length > 0).ToArray();
+        Assert.NotEmpty(rows);
+        // Removing the background-colored runs and the resets should leave no dashboard cells that would
+        // inherit the host's background, whether the host uses a light or a dark theme.
+        var paintedRunOrReset = $@"\x1b\[(?:(?:38;2;\d+;\d+;\d+;)?48;2;{red};{green};{blue}m[^\x1b]*|0m)";
+        Assert.All(rows, row => Assert.Empty(Regex.Replace(row, paintedRunOrReset, "")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Palette_roles_are_applied_to_their_dashboard_elements(bool custom)
+    {
+        var theme = custom ? new DashboardTheme
+        {
+            Background = new Color(34, 35, 36),
+            ConnectionBorder = new Color(1, 2, 3),
+            PortsBorder = new Color(4, 5, 6),
+            LogBorder = new Color(7, 8, 9),
+            Title = new Color(10, 11, 12),
+            Content = new Color(13, 14, 15),
+            Muted = new Color(16, 17, 18),
+            Success = new Color(19, 20, 21),
+            Warning = new Color(22, 23, 24),
+            Error = new Color(25, 26, 27),
+            FigletStart = new Color(28, 29, 30),
+            FigletEnd = new Color(31, 32, 33),
+        } : DashboardTheme.Default;
+        using var console = new TestConsole().Width(120).Height(35).SupportsUnicode(true).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
+        var pending = Retrying(3001, "pending", "", 0) with { Reason = null, RetryAt = null };
+        var snapshot = new MirrorSnapshot(Endpoint, true, null, [Open(3000, "api[blue]"), pending, Retrying(3002, "web", "Address in use", 4)]);
+        LogLine[] log =
+        [
+            Line("info [red]"), Line("trace", LogLevel.Trace), Line("debug", LogLevel.Debug),
+            Line("warning", LogLevel.Warning), Line("error", LogLevel.Error), Line("critical", LogLevel.Critical),
+            Line("➕ opened", eventId: Log.TunnelOpenedId), Line("➖ closed", eventId: Log.TunnelClosedId),
+            Line("! failed", LogLevel.Warning, Log.TunnelFailedId),
+        ];
+        console.Write(DashboardView.Render(new MirrorOptions(), snapshot, log, Now, console.Profile, Punchline, custom ? theme : null));
+
+        var banner = BannerRows(console);
+        Assert.StartsWith(AnsiStyle(theme.FigletStart, theme.Background), banner[0], StringComparison.Ordinal);
+        Assert.StartsWith(AnsiStyle(theme.FigletEnd, theme.Background), banner[^1], StringComparison.Ordinal);
+        AssertColor(theme.Content, Punchline.General);
+        AssertColor(theme.Content, Punchline.Aspire);
+        AssertColor(theme.Muted, "Repository: " + RepositoryUrl);
+        AssertColor(theme.Muted, "Author: William Liebenberg");
+        AssertColor(theme.Muted, "License: MIT");
+        AssertPanel(AppInfo.Name, theme.ConnectionBorder);
+        AssertPanel("Mirrored ports (3)", theme.PortsBorder);
+        AssertPanel("Log", theme.LogBorder);
+        AssertColor(theme.Content, "remote");
+        AssertColor(theme.Content, "api[blue]");
+        AssertColor(theme.Content, "info [red]");
+        AssertColor(theme.Muted, "Context");
+        AssertColor(theme.Muted, "Container");
+        var time = Now.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        AssertColor(theme.Muted, time + "  trace");
+        AssertColor(theme.Muted, time + "  debug");
+        AssertColor(theme.Success, "● reachable");
+        AssertColor(theme.Success, "● open");
+        AssertColor(theme.Success, "➕ opened");
+        AssertColor(theme.Warning, "✗ starting");
+        AssertColor(theme.Warning, "WARNING: warning");
+        AssertColor(theme.Warning, "➖ closed");
+        AssertColor(theme.Error, "✗ retry in 4s");
+        AssertColor(theme.Error, "❌ Address in use");
+        AssertColor(theme.Error, "ERROR: error");
+        AssertColor(theme.Error, "ERROR: critical");
+        AssertColor(theme.Error, "! failed");
+
+        console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, [], Now, console.Profile, Punchline, theme));
+        AssertColor(theme.Warning, "connecting…");
+        console.Write(DashboardView.Render(new MirrorOptions(), snapshot with { DockerError = "Docker unavailable" }, [], Now, console.Profile, Punchline, theme));
+        AssertColor(theme.Error, "✗ Docker unavailable");
+        AssertPanel(AppInfo.Name, theme.Error);
+
+        void AssertColor(Color color, string text) =>
+            Assert.Contains(AnsiStyle(color, theme.Background) + text, console.Output, StringComparison.Ordinal);
+
+        void AssertPanel(string title, Color border) => Assert.Contains(console.Lines, line =>
+            line.StartsWith(AnsiStyle(border, theme.Background) + "╭", StringComparison.Ordinal)
+            && line.Contains(AnsiStyle(theme.Title, theme.Background) + title, StringComparison.Ordinal));
+    }
+
+    private static string AnsiStyle(Color color) => AnsiStyle(color, DashboardTheme.Default.Background);
+
+    private static string AnsiStyle(Color foreground, Color background) =>
+        $"\x1b[38;2;{foreground.R};{foreground.G};{foreground.B};48;2;{background.R};{background.G};{background.B}m";
+
+    private static string[] BannerRows(TestConsole console)
+    {
+        var lines = console.Lines.ToArray();
+        var firstPunchlineRow = IndexOf(lines, Punchline.General);
+        Assert.True(firstPunchlineRow > 0);
+        return lines[..firstPunchlineRow];
     }
 
     [Theory]
@@ -75,6 +233,7 @@ public sealed class DashboardViewTests
         expected.Write(new FigletText(AppInfo.Name));
         var clipped = expected.Lines.Select(line => line[..Math.Min(line.Length, width)].TrimEnd()).ToArray();
         Assert.Equal(clipped, lines[..clipped.Length]);
+        Assert.All(lines, line => Assert.True(new Segment(line).CellCount() <= width, line));
     }
 
     [Fact]
@@ -126,11 +285,11 @@ public sealed class DashboardViewTests
     public void Docker_error_is_shown_in_red()
     {
         const string error = "Unable to query Docker context 'remote'. Network is unreachable";
-        using var console = new TestConsole().Width(120).Height(30).SupportsUnicode(true).Colors(ColorSystem.Standard).EmitAnsiSequences();
+        using var console = new TestConsole().Width(120).Height(30).SupportsUnicode(true).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
 
-        console.Write(DashboardView.Render(new MirrorOptions(), new MirrorSnapshot(Endpoint, true, error, [Open(5432, "postgres")]), [], Now, console.Profile));
+        console.Write(DashboardView.Render(new MirrorOptions(), new MirrorSnapshot(Endpoint, true, error, [Open(5432, "postgres")]), [], Now, console.Profile, Punchline));
 
-        Assert.Matches(new Regex(@"\x1b\[(31|91)m✗ Unable to query Docker context 'remote'\. Network is unreachable"), console.Output);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Error) + "✗ " + error, console.Output, StringComparison.Ordinal);
         Assert.Contains("postgres", console.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("Ctrl+C", console.Output, StringComparison.Ordinal);
     }
@@ -145,7 +304,7 @@ public sealed class DashboardViewTests
     {
         var lines = Render(new MirrorSnapshot(Endpoint, true, null, []), width: width);
 
-        var connection = IndexOf(lines, AppInfo.Name);
+        var connection = ConnectionIndex(lines);
         var ports = IndexOf(lines, "Mirrored ports (0)");
         var log = IndexOf(lines, "╭─Log─");
         Assert.True(connection >= 0);
@@ -204,7 +363,7 @@ public sealed class DashboardViewTests
         var logHeader = IndexOf(lines, "Log");
         Assert.Equal(status + 3, logHeader);
         Assert.Contains("! localhost:3000 (api) failed:", lines[logHeader + 1], StringComparison.Ordinal);
-        Assert.Equal(18, lines.Length);
+        Assert.Equal(23, lines.Length);
         Assert.All(lines, line => Assert.True(new Segment(line).CellCount() <= width, line));
     }
 
@@ -234,11 +393,26 @@ public sealed class DashboardViewTests
     {
         var log = Enumerable.Range(0, 100).Select(i => Line($"message {i:00}")).ToArray();
 
-        var lines = Render(new MirrorSnapshot(Endpoint, true, null, [Open(5432, "postgres")]), log, height: 22);
+        var lines = Render(new MirrorSnapshot(Endpoint, true, null, [Open(5432, "postgres")]), log, height: 27);
 
-        // Banner (6) + connection (4) + ports (4) + log borders (2) + 5 log lines = 21.
-        Assert.Equal(21, lines.Length);
+        // Banner (6) + project info (5) + connection (4) + ports (4) + log borders (2) + 5 log lines = 26.
+        Assert.Equal(26, lines.Length);
         Assert.Equal(Enumerable.Range(95, 5).Select(i => $"message {i}"), Messages(lines));
+    }
+
+    [Fact]
+    public void Wrapped_information_consumes_more_of_the_log_budget()
+    {
+        var log = Enumerable.Range(0, 100).Select(i => Line($"message {i:00}")).ToArray();
+        const int height = 32;
+        var wide = Render(MirrorSnapshot.Empty, log, width: 90, height: height);
+        var narrow = Render(MirrorSnapshot.Empty, log, width: 35, height: height);
+
+        var wrappedRows = ConnectionIndex(narrow) - ConnectionIndex(wide);
+        Assert.True(wrappedRows > 0);
+        Assert.Equal(height - 1, wide.Length);
+        Assert.Equal(height - 1, narrow.Length);
+        Assert.Equal(Messages(wide).Skip(wrappedRows), Messages(narrow));
     }
 
     [Theory]
@@ -248,9 +422,9 @@ public sealed class DashboardViewTests
     {
         var ports = Enumerable.Range(3000, 20).Reverse().Select(i => Open(i, "api")).ToArray();
         var log = Enumerable.Range(0, logCount).Select(i => Line($"message {i:00}")).ToArray();
-        var lines = Render(new MirrorSnapshot(Endpoint, true, null, ports), log, height: 22);
+        var lines = Render(new MirrorSnapshot(Endpoint, true, null, ports), log, height: 27);
 
-        Assert.Equal(21, lines.Length);
+        Assert.Equal(26, lines.Length);
         Assert.Equal(Enumerable.Range(3000, visiblePorts).Select(i => $"localhost:{i}"), lines.SelectMany(line => Regex.Matches(line, @"localhost:\d+").Select(match => match.Value)));
         var logHeader = IndexOf(lines, "╭─Log─");
         Assert.True(logHeader >= 2);
@@ -264,9 +438,9 @@ public sealed class DashboardViewTests
         var ports = Enumerable.Range(3000, 20).Reverse().Select(i => Retrying(i, "api", $"failure {i}", 4)).ToArray();
         var log = Enumerable.Range(0, 100).Select(i => Line($"message {i:00}")).ToArray();
 
-        var lines = Render(new MirrorSnapshot(Endpoint, true, null, ports), log, height: 23);
+        var lines = Render(new MirrorSnapshot(Endpoint, true, null, ports), log, height: 28);
 
-        Assert.Equal(22, lines.Length);
+        Assert.Equal(27, lines.Length);
         Assert.Contains(lines, line => line.Contains("Mirrored ports (20)", StringComparison.Ordinal));
         Assert.Equal(Enumerable.Range(3000, 2).Select(i => $"localhost:{i}"), lines.SelectMany(line => Regex.Matches(line, @"localhost:\d+").Select(match => match.Value)));
         Assert.Equal("failure 3000", Assert.Single(lines.SelectMany(line => Regex.Matches(line, @"failure \d+").Select(match => match.Value))));
@@ -279,9 +453,9 @@ public sealed class DashboardViewTests
     {
         var log = Enumerable.Range(0, 10).Select(i => Line($"message {i}")).ToArray();
 
-        var lines = Render(new MirrorSnapshot(Endpoint, true, null, [Retrying(3000, "api", "Address already in use", 4)]), log, width: 79, height: 20);
+        var lines = Render(new MirrorSnapshot(Endpoint, true, null, [Retrying(3000, "api", "Address already in use", 4)]), log, width: 79, height: 25);
 
-        Assert.Equal(19, lines.Length);
+        Assert.Equal(24, lines.Length);
         Assert.Contains(lines, line => line.Contains("retry in 4s", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, line => line.Contains("Address already in use", StringComparison.Ordinal));
         Assert.Equal(Enumerable.Range(7, 3).Select(i => $"message {i}"), Messages(lines));
@@ -326,18 +500,18 @@ public sealed class DashboardViewTests
     [Fact]
     public void Tunnel_log_colours_follow_event_ids()
     {
-        using var console = new TestConsole().Width(90).Height(30).Colors(ColorSystem.Standard).EmitAnsiSequences();
+        using var console = new TestConsole().Width(90).Height(30).Colors(ColorSystem.TrueColor).EmitAnsiSequences();
         LogLine[] log =
         [
             Line(" ➕ opened", eventId: Log.TunnelOpenedId),
             Line(" ➖ closed", eventId: Log.TunnelClosedId),
             Line(" ! failed", LogLevel.Warning, Log.TunnelFailedId),
         ];
-        console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, log, Now, console.Profile));
+        console.Write(DashboardView.Render(new MirrorOptions(), MirrorSnapshot.Empty, log, Now, console.Profile, Punchline));
 
-        Assert.Matches(@"\x1b\[(32|92)m➕ opened", console.Output);
-        Assert.Matches(@"\x1b\[(33|93)m➖ closed", console.Output);
-        Assert.Matches(@"\x1b\[(31|91)m! failed", console.Output);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Success) + "➕ opened", console.Output, StringComparison.Ordinal);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Warning) + "➖ closed", console.Output, StringComparison.Ordinal);
+        Assert.Contains(AnsiStyle(DashboardTheme.Default.Error) + "! failed", console.Output, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -367,7 +541,7 @@ public sealed class DashboardViewTests
             [Line("bind " + new string('a', 100) + "\nshould not be a new row", LogLevel.Warning, 200)],
             width: 80, unicode: unicode);
 
-        Assert.Equal(18, lines.Length);
+        Assert.Equal(23, lines.Length);
         Assert.All(lines, line => Assert.True(new Segment(line).CellCount() <= 80, line));
         var portsIndex = IndexOf(lines, "localhost:65535");
         Assert.Contains(failed + " retry in 4s", lines[portsIndex], StringComparison.Ordinal);
@@ -386,7 +560,7 @@ public sealed class DashboardViewTests
         var text = string.Concat(Enumerable.Repeat("港\uD83D\uDEA2", 40));
         var lines = Render(new MirrorSnapshot(Endpoint, true, null, [Open(5432, text)]), [Line(text)], width: 80);
 
-        Assert.Equal(17, lines.Length);
+        Assert.Equal(22, lines.Length);
         Assert.All(lines, line => Assert.True(new Segment(line).CellCount() <= 80, line));
         Assert.Equal(1, lines.Count(line => line.Contains("localhost:5432", StringComparison.Ordinal)));
         Assert.Equal(2, lines.Count(line => line.Contains('港') && line.Contains('…')));

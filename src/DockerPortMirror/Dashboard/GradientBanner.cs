@@ -4,15 +4,9 @@ using Spectre.Console.Rendering;
 
 namespace DockerPortMirror.Dashboard;
 
-/// <summary>Draws the application name as a figlet with one rainbow colour per row.</summary>
-internal sealed class RainbowBanner : Renderable
+/// <summary>Draws the application name as a figlet with a top-to-bottom foreground gradient.</summary>
+internal sealed class GradientBanner(DashboardTheme theme) : Renderable
 {
-    private static readonly Style[] Rainbow =
-    [
-        new(Color.Red), new(Color.Orange1), new(Color.Yellow),
-        new(Color.Green), new(Color.Blue), new(Color.Purple),
-    ];
-
     private readonly IRenderable _figlet = new FigletText(AppInfo.Name);
 
     protected override Measurement Measure(RenderOptions options, int maxWidth)
@@ -25,11 +19,18 @@ internal sealed class RainbowBanner : Renderable
     {
         // Render at full width so the font never drops glyphs or wraps on narrow terminals.
         var lines = Segment.SplitLines(_figlet.Render(options, int.MaxValue));
+        var start = theme.FigletStart;
+        var end = theme.FigletEnd;
         for (var row = 0; row < lines.Count; row++)
         {
             if (row > 0)
                 yield return Segment.LineBreak;
 
+            var progress = lines.Count > 1 ? (double)row / (lines.Count - 1) : 0;
+            var style = new Style(new Color(
+                Interpolate(start.R, end.R, progress),
+                Interpolate(start.G, end.G, progress),
+                Interpolate(start.B, end.B, progress)));
             var remaining = maxWidth;
             foreach (var segment in lines[row])
             {
@@ -38,9 +39,12 @@ internal sealed class RainbowBanner : Renderable
                 if (length == 0)
                     break;
 
-                yield return new Segment(segment.Text[..length], Rainbow[row % Rainbow.Length]);
+                yield return new Segment(segment.Text[..length], style);
                 remaining -= length;
             }
         }
     }
+
+    private static byte Interpolate(byte start, byte end, double progress) =>
+        (byte)Math.Round(start + (end - start) * progress);
 }
