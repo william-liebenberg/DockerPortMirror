@@ -304,6 +304,7 @@ Options:
   -v, --verbose          Show SSH and Docker diagnostics, and stack traces of unexpected errors.
   --no-dashboard         Print one line per event instead of the live dashboard. Automatic when output is redirected.
   --config <path>        Configuration file (JSON). Default: config.json in the user configuration folder, when it exists.
+  --profile <name>       Select one named profile from the JSON file. Default: the flat settings.
   --theme <path>         Dashboard theme file (JSON). Default: the built-in neon palette.
   --generate-theme       Write the default palette to theme.json in the current directory and exit without mirroring.
   -?, -h, --help         Show help and usage information
@@ -332,12 +333,41 @@ environment variables, which win over the file.
 The file is `--config <path>`, or else, when it exists, `config.json` in the user configuration folder:
 `%APPDATA%\DockerPortMirror\config.json` on Windows, `~/.config/DockerPortMirror/config.json` on Linux and macOS.
 
+### Named profiles
+
+Save settings for several hosts under `Profiles`. Without `--profile`, or with `--profile default`, the flat
+settings at the root of the file still apply. `default` is reserved for those flat settings.
+
 ```json
 {
   "Context": "remote",
-  "PollSeconds": 5
+  "PollSeconds": 5,
+  "NoDashboard": false,
+  "Profiles": {
+    "office": {
+      "Context": "office-docker",
+      "SshTarget": "office-host",
+      "BindAddress": "localhost",
+      "PollSeconds": 10
+    },
+    "lab": {
+      "Context": "lab-docker"
+    }
+  }
 }
 ```
+
+```shell
+dockerportmirror --profile office
+dockerportmirror --config ./hosts.json --profile lab --poll 3
+dockerportmirror --profile default
+```
+
+Profile names are case-insensitive and cannot be blank or contain `:`. An unknown name is an error. Only one profile
+is active per run. A named profile supplies `Context`, `SshTarget`, `BindAddress`, and `PollSeconds`; anything omitted
+uses the built-in defaults, not the flat settings. `Verbose` and `NoDashboard` stay at the root and apply to any
+profile. The root-level environment variables in the table override the file settings, then explicit CLI options take
+precedence over both.
 
 ## Dashboard theme
 
