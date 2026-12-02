@@ -123,4 +123,46 @@ public sealed class PortMappingDashboardTests
         Assert.All(messages, message => Assert.Contains(message, console.Output, StringComparison.Ordinal));
         Assert.All(lines, line => Assert.True(new Segment(line).CellCount() <= width, line));
     }
+
+    [Theory]
+    [InlineData(true, 0, "✗60s")]
+    [InlineData(true, 1, "✗60s")]
+    [InlineData(true, 2, "✗ retry in 60s")]
+    [InlineData(false, 0, "x60s")]
+    [InlineData(false, 1, "x60s")]
+    [InlineData(false, 2, "x retry in 60s")]
+    public void Narrow_multiport_dashboard_preserves_logs_and_counts_hidden_ports_when_there_is_room(bool unicode, int extraRows, string status)
+    {
+        const int width = 20;
+        var now = DateTimeOffset.UnixEpoch;
+        var punchline = new DashboardPunchline("Remote Docker", "Local ports");
+        var options = new MirrorOptions();
+        string[] messages = ["Older", "First", "Second", "Third"];
+        var log = messages.Select(message => new LogLine(now, LogLevel.Information, 0, message)).ToArray();
+        using var baseline = new TestConsole().Width(width).Height(40).SupportsUnicode(unicode);
+        baseline.Write(DashboardView.Render(options, MirrorSnapshot.Empty, log[1..], now, baseline.Profile, punchline));
+        // The baseline is the height needed for one port row and three logs, with no spare row.
+        var height = baseline.Lines.Count + extraRows;
+        using var console = new TestConsole().Width(width).Height(height).SupportsUnicode(unicode);
+        var retrying = new PortStatus(65534, "api", "127.0.0.1:65535", "", PortState.Retrying, "Address already in use", now.AddSeconds(60), 65535);
+        var snapshot = new MirrorSnapshot(null, true, null, [retrying, Mapped, Unmapped]);
+
+        console.Write(DashboardView.Render(options, snapshot, log, now, console.Profile, punchline));
+
+        var lines = console.Lines.ToArray();
+        var pair = Array.FindIndex(lines, line => line.Contains("65534>65535", StringComparison.Ordinal));
+        Assert.True(pair >= 0);
+        if (extraRows == 2)
+            Assert.Equal(status, lines[pair + 1].Trim('│', '|', ' '));
+        else
+            Assert.Contains($"65534>65535 {status}", lines[pair], StringComparison.Ordinal);
+        if (extraRows > 0)
+            Assert.Contains("+2 more ports", lines[pair + extraRows], StringComparison.Ordinal);
+        else
+            Assert.DoesNotContain("more ports", console.Output, StringComparison.Ordinal);
+        Assert.Equal(height, lines.Length);
+        Assert.DoesNotContain(messages[0], console.Output, StringComparison.Ordinal);
+        Assert.All(messages[1..], message => Assert.Contains(message, console.Output, StringComparison.Ordinal));
+        Assert.All(lines, line => Assert.True(new Segment(line).CellCount() <= width, line));
+    }
 }
