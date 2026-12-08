@@ -87,6 +87,27 @@ internal static class MirrorCommand
             HelpName = "path",
         };
         config.AcceptExistingOnly();
+        var dryRun = new Option<bool>("--dry-run")
+        {
+            Description = "Show the planned tunnels once without opening any local forwards.",
+        };
+        var json = new Option<bool>("--json")
+        {
+            Description = "Write the tunnel plan as JSON. Requires --dry-run.",
+        };
+        var profile = new Option<string?>("--profile")
+        {
+            Description = "Select one profile from the JSON file (case-insensitive). Default: the flat settings. " +
+                "Environment variables and explicit command-line settings override the file.",
+            HelpName = "name",
+        };
+        profile.Validators.Add(result =>
+        {
+            if (result.Tokens is [var token] && (string.IsNullOrWhiteSpace(token.Value) || token.Value.Contains(':')))
+                result.AddError("--profile requires a nonblank name that does not contain ':'.");
+            else if (result.Tokens.Count > 1)
+                result.AddError("--profile accepts only one name per run.");
+        });
         var theme = new Option<FileInfo>("--theme")
         {
             Description = "Dashboard theme file (JSON). Default: the built-in neon palette.",
@@ -110,11 +131,21 @@ internal static class MirrorCommand
             verbose,
             noDashboard,
             config,
+            dryRun,
+            json,
+            profile,
             theme,
             generateTheme,
         };
         root.Validators.Add(result =>
         {
+            var jsonResult = result.GetResult(json);
+            var dryRunResult = result.GetResult(dryRun);
+            if (jsonResult is not null && !jsonResult.Errors.Any() && jsonResult.GetValueOrDefault<bool>()
+                && (dryRunResult is null || (!dryRunResult.Errors.Any() && !dryRunResult.GetValueOrDefault<bool>())))
+            {
+                result.AddError("--json requires --dry-run.");
+            }
             if (result.GetResult(generateTheme) is { Implicit: false } && result.GetResult(theme) is not null)
                 result.AddError("--generate-theme cannot be combined with --theme.");
         });
@@ -128,8 +159,11 @@ internal static class MirrorCommand
                 parseResult.GetValue(verbose),
                 parseResult.GetValue(config),
                 parseResult.GetValue(noDashboard),
+                parseResult.GetValue(dryRun),
+                parseResult.GetValue(json),
                 parseResult.GetValue(theme),
                 parseResult.GetValue(generateTheme),
+                parseResult.GetValue(profile),
                 parseResult.GetResult(map) is null ? null : parseResult.GetValue(map)),
             cancellationToken));
 

@@ -60,6 +60,29 @@ public sealed class MirrorCommandTests
     }
 
     [Fact]
+    public async Task Profile_is_parsed_but_not_merged_into_configuration()
+    {
+        var (exitCode, commandLine, _, _) = await InvokeAsync("--profile", "Office Host");
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(new MirrorCommandLine(Profile: "Office Host"), commandLine);
+        Assert.Empty(commandLine!.ToConfiguration());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("office:backup")]
+    public async Task Invalid_profile_names_fail_without_running(string name)
+    {
+        var (exitCode, commandLine, _, error) = await InvokeAsync("--profile", name);
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Null(commandLine);
+        Assert.Contains("--profile", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Theme_is_parsed_but_not_merged_into_configuration()
     {
         var path = Path.GetTempFileName();
@@ -120,12 +143,28 @@ public sealed class MirrorCommandTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Preview_flags_are_invocation_only(bool json)
+    {
+        var (exitCode, commandLine, _, _) = await InvokeAsync(json ? ["--json", "--dry-run"] : ["--dry-run"]);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(new MirrorCommandLine(DryRun: true, Json: json), commandLine);
+        Assert.Empty(commandLine!.ToConfiguration());
+    }
+
+    [Theory]
     [InlineData("--poll", "0")]
     [InlineData("--poll", "abc")]
     [InlineData("--generate-theme", "--poll", "abc")]
     [InlineData("--bind", "0.0.0.0")]
     [InlineData("--unknown")]
     [InlineData("--config", "no-such-file.json")]
+    [InlineData("--json")]
+    [InlineData("--json", "--dry-run", "false")]
+    [InlineData("--profile")]
+    [InlineData("--profile", "office", "--profile", "travel")]
     public async Task Invalid_options_fail_without_running(params string[] args)
     {
         var (exitCode, commandLine, _, error) = await InvokeAsync(args);
@@ -142,7 +181,9 @@ public sealed class MirrorCommandTests
 
         Assert.Equal(0, exitCode);
         Assert.Null(commandLine);
-        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--theme", "--generate-theme", "--version" })
+        foreach (var option in new[] { "--context", "--ssh-target", "--bind", "--poll", "--verbose", "--no-dashboard", "--config", "--dry-run", "--json", "--profile", "--theme", "--generate-theme", "--version" })
             Assert.Contains(option, output, StringComparison.Ordinal);
+        Assert.Contains("flat settings", output, StringComparison.Ordinal);
+        Assert.Contains("override the file", output, StringComparison.Ordinal);
     }
 }

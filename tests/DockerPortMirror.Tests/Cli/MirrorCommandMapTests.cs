@@ -16,6 +16,18 @@ public sealed class MirrorCommandMapTests
             result.CommandLine!.ToConfiguration().ToDictionary());
     }
 
+    [Fact]
+    public async Task Maps_can_be_combined_with_profile_and_preview_options()
+    {
+        var result = await InvokeAsync("--profile", "office", "--dry-run", "--json", "--map", "5432:15432");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("office", result.CommandLine!.Profile);
+        Assert.True(result.CommandLine.DryRun);
+        Assert.True(result.CommandLine.Json);
+        Assert.Equal("15432", result.CommandLine.ToConfiguration().ToDictionary()["Maps:5432"]);
+    }
+
     [Theory]
     [InlineData("--map")]
     [InlineData("--map", "5432:15432", "--map")]

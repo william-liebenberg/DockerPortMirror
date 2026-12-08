@@ -9,8 +9,11 @@ internal sealed record MirrorCommandLine(
     bool Verbose = false,
     FileInfo? ConfigFile = null,
     bool NoDashboard = false,
+    bool DryRun = false,
+    bool Json = false,
     FileInfo? ThemeFile = null,
     bool GenerateTheme = false,
+    string? Profile = null,
     IReadOnlyList<string>? Maps = null)
 {
     /// <summary>The given options as configuration keys of <see cref="MirrorOptions"/>.</summary>
