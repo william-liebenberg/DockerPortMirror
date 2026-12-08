@@ -41,6 +41,33 @@ public sealed class MirrorPreviewTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Preview_uses_root_and_command_line_maps_with_a_named_profile(bool json)
+    {
+        var runner = Discovery().On(Query, 0, PublishedPorts);
+        const string config = """{"Maps":{"5432":"25432","8080":"18080"},"Profiles":{"office":{"Context":"remote"}}}""";
+        var (exitCode, output, error) = await RunAsync(runner,
+            new(DryRun: true, Json: json, Profile: "office", Maps: ["5432:15432"]), config);
+
+        Assert.Equal(0, exitCode);
+        Assert.Empty(error);
+        if (json)
+        {
+            using var document = JsonDocument.Parse(output);
+            Assert.Collection(document.RootElement.GetProperty("tunnels").EnumerateArray(),
+                tunnel => AssertTunnel(tunnel, "127.0.0.1:8443", "[2001:db8::2]:8443"),
+                tunnel => AssertTunnel(tunnel, "127.0.0.1:15432", "127.0.0.1:5432"),
+                tunnel => AssertTunnel(tunnel, "127.0.0.1:18080", "127.0.0.1:8080"));
+        }
+        else
+        {
+            Assert.Contains("127.0.0.1:15432 -> me@host -> 127.0.0.1:5432", output, StringComparison.Ordinal);
+            Assert.Contains("127.0.0.1:18080 -> me@host -> 127.0.0.1:8080", output, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Json_plan_matches_forwarding_and_has_no_diagnostics_on_stdout(bool verbose)
     {
         const string target = "ssh://you@override:2222";
@@ -105,6 +132,8 @@ public sealed class MirrorPreviewTests
     [InlineData("""{"PollSeconds":0}""", "poll interval")]
     [InlineData("""{"BindAddress":"0.0.0.0"}""", "bind address")]
     [InlineData("""{"PollSeconds":"invalid"}""", "PollSeconds")]
+    [InlineData("""{"Maps":"5432:15432"}""", "Maps must be a dictionary")]
+    [InlineData("""{"Maps":{"5432":{"unexpected":"15432"}}}""", "5432:")]
     [InlineData("not json", "configuration")]
     public async Task Invalid_configuration_fails_before_discovery(string config, string diagnostic)
     {
@@ -114,6 +143,20 @@ public sealed class MirrorPreviewTests
         Assert.Equal(1, exitCode);
         Assert.Empty(output);
         Assert.Contains(diagnostic, error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(runner.Calls);
+    }
+
+    [Theory]
+    [InlineData("""{"Maps":"5432:15432","Profiles":{"office":{}}}""")]
+    [InlineData("""{"Maps":{"5432":{"unexpected":"15432"}},"Profiles":{"office":{}}}""")]
+    public async Task Named_profile_rejects_invalid_root_mappings(string config)
+    {
+        var runner = new FakeProcessRunner();
+        var (exitCode, output, error) = await RunAsync(runner, new(Profile: "office", DryRun: true), config);
+
+        Assert.Equal(1, exitCode);
+        Assert.Empty(output);
+        Assert.Contains("Maps", error, StringComparison.Ordinal);
         Assert.Empty(runner.Calls);
     }
 

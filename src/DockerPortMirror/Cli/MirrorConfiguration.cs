@@ -99,6 +99,8 @@ internal static class MirrorConfiguration
         AddSessionValue(nameof(MirrorOptions.PollSeconds));
         AddGlobalValue(nameof(MirrorOptions.Verbose));
         AddGlobalValue(nameof(MirrorOptions.NoDashboard));
+        foreach (var entry in file.GetSection(nameof(MirrorOptions.Maps)).AsEnumerable())
+            selectedValues.Add(entry.Key, entry.Value);
         configuration.AddInMemoryCollection(selectedValues);
         return nonScalarFields;
 

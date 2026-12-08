@@ -97,7 +97,7 @@ internal sealed class MirrorPreview
     {
         var endpoint = await _resolver.ResolveAsync(cancellationToken).ConfigureAwait(false);
         var ports = await _source.GetPublishedPortsAsync(cancellationToken).ConfigureAwait(false);
-        var tunnels = TunnelSpec.FromPublishedPorts(ports, _options.BindAddress)
+        var tunnels = TunnelSpec.FromPublishedPorts(ports, _options.BindAddress, _options.Maps)
             .OrderBy(tunnel => tunnel.LocalPort)
             .Select(tunnel => new PlannedTunnel(
                 FormattableString.Invariant($"{tunnel.BindAddress}:{tunnel.LocalPort}"),

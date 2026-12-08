@@ -68,7 +68,8 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
         }
 
         var portsLines = Math.Max(1, available - reservedRows);
-        var ports = Ports(snapshot, now, portsLines, inner, symbols);
+        var hasSpareLine = available - reservedRows >= 1;
+        var ports = Ports(snapshot, now, portsLines, inner, symbols, hasSpareLine);
         var logLines = Math.Max(MinimumLogLines, available - HeightOf(ports, renderOptions, width) - PanelHeightOverhead);
         return new DashboardSurface(new Rows(banner, projectInfo, header, ports, Log(log, logLines, inner, symbols)), theme.Background);
     }
@@ -114,11 +115,11 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
             $" {AppInfo.Name} {AppInfo.Version} ", snapshot.DockerError is null ? theme.ConnectionBorder : theme.Error);
     }
 
-    private Panel Ports(MirrorSnapshot snapshot, DateTimeOffset now, int height, int width, Symbols symbols)
+    private Panel Ports(MirrorSnapshot snapshot, DateTimeOffset now, int height, int width, Symbols symbols, bool hasSpareLine)
     {
         IRenderable body = snapshot.Ports.Count == 0
             ? Line([new(snapshot.HasPolled ? "No published TCP ports." : "Waiting for Docker" + symbols.Ellipsis, snapshot.HasPolled ? theme.Muted : theme.Warning)], width, symbols)
-            : PortTable(snapshot.Ports, now, height, width, symbols);
+            : PortTable(snapshot.Ports, now, height, width, symbols, hasSpareLine);
 
         return Panel(body, $" Mirrored ports ({snapshot.Ports.Count}) ", theme.PortsBorder);
     }
@@ -136,10 +137,10 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
     // A table needs a header, a port summary, and an omission line if there are undisplayed ports.
     private static int MinimumPortTableHeight(int portCount) => portCount > 1 ? 3 : 2;
 
-    private Rows PortTable(IReadOnlyList<PortStatus> ports, DateTimeOffset now, int height, int width, Symbols symbols)
+    private Rows PortTable(IReadOnlyList<PortStatus> ports, DateTimeOffset now, int height, int width, Symbols symbols, bool hasSpareLine, bool forceCompact = false)
     {
         // Skip the column headings if they would leave no room for a port summary.
-        var compact = width < MinimumPortTableWidth || height < MinimumPortTableHeight(ports.Count);
+        var compact = forceCompact || width < MinimumPortTableWidth || height < MinimumPortTableHeight(ports.Count);
         var remaining = height - (compact ? 0 : 1);
         var visible = new List<PortRow>();
 
@@ -155,11 +156,40 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
             if (remaining <= reserved)
                 break;
 
-            remaining--;
+            var remote = OneLine(port.Remote);
+            // Remote endpoints are numeric ASCII. Budget each folded line before adding failure details.
+            var remoteLines = (remote.Length + width - 1) / width;
+            var showRemote = compact && port.MappedRemotePort is not null && remoteLines < remaining - reserved;
+            var pair = compact && !showRemote && port.MappedRemotePort is { } remotePort
+                ? FormattableString.Invariant($"{port.LocalPort}>{remotePort}") : null;
+            string? stackedStatus = null;
+            if (pair is not null && port.State != PortState.Open)
+            {
+                var statusWidth = width - pair.Length - 1;
+                if (CellWidth(StatusText(port, now, symbols, statusWidth, preferMarkedRetry: true)) > statusWidth)
+                {
+                    // Borrow the frame's spare line only for the first summary, and give hidden ports priority.
+                    if (remaining - reserved < 2 && visible.Count == 0 && hasSpareLine)
+                    {
+                        height++;
+                        remaining++;
+                        reserved = ports.Count > 1 ? 1 : 0;
+                    }
+
+                    if (remaining - reserved >= 2)
+                        stackedStatus = StatusText(port, now, symbols, width);
+                    else if (visible.Count > 0)
+                        break;
+                }
+            }
+
+            remaining -= stackedStatus is null ? 1 : 2;
+            if (showRemote)
+                remaining -= remoteLines;
             var detail = remaining > reserved ? FailureReason(port) : null;
             if (detail is not null)
                 remaining--;
-            visible.Add(new PortRow(port, ContainerName(port), $"localhost:{port.LocalPort}", OneLine(port.Remote), detail));
+            visible.Add(new PortRow(port, ContainerName(port), $"localhost:{port.LocalPort}", remote, showRemote, pair, stackedStatus, detail));
         }
 
         var lines = new List<IRenderable>();
@@ -175,12 +205,20 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
                 localWidth = ColumnWidth("Local", visible.Select(row => row.Local));
                 remoteWidth = ColumnWidth("Remote", visible.Select(row => row.Remote));
                 var available = width - 3 * ColumnGap;
+                var mapped = visible.Where(row => row.Port.MappedRemotePort is not null).ToArray();
+                var minimumLocal = mapped.Length == 0 ? 5 : mapped.Max(row => CellWidth(row.Local));
+                var minimumRemote = mapped.Length == 0 ? 5 : Math.Max(5, mapped.Max(row => CellWidth(row.Remote)));
                 // Reserve room for the retry countdown before allocating space to long addresses and names.
-                var statusReserve = visible.Any(row => row.Port.State != PortState.Open) ? 17 : 6;
+                var statusReserve = visible.Any(row => row.Port.State != PortState.Open) ? 17
+                    : mapped.Length == 0 ? 6 : CellWidth($"{symbols.Ok} open");
                 var excess = Math.Max(0, containerWidth + localWidth + remoteWidth + statusReserve - available);
                 ReduceWidth(ref containerWidth, 5, ref excess);
-                ReduceWidth(ref remoteWidth, 5, ref excess);
-                ReduceWidth(ref localWidth, 5, ref excess);
+                ReduceWidth(ref remoteWidth, minimumRemote, ref excess);
+                ReduceWidth(ref localWidth, minimumLocal, ref excess);
+                // If a mapped endpoint would have to be clipped, lay out the rows again with room for stacked endpoints.
+                if (mapped.Length > 0 && excess > 0)
+                    return PortTable(ports, now, height, width, symbols, hasSpareLine, forceCompact: true);
+
                 statusWidth = available - containerWidth - localWidth - remoteWidth;
                 lines.Add(Columns("Container", "Local", "Remote", "Status", theme.Muted, theme.Muted, header: true));
             }
@@ -191,10 +229,20 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
                 // The container name is shown once per group.
                 var container = string.Equals(row.Port.Container, previous, StringComparison.Ordinal) ? "" : row.Container;
                 previous = row.Port.Container;
-                lines.Add(compact
-                    ? CompactPortLine(row, container, now, width, symbols)
-                    : Columns(container, row.Local, row.Remote, StatusText(row.Port, now, symbols, statusWidth),
-                        row.Container == "-" ? theme.Muted : null, StatusColor(row.Port)));
+                if (row.StackedStatus is { } status)
+                {
+                    lines.Add(Line([new(row.Pair!), new(container.Length == 0 ? "" : " " + container, row.Container == "-" ? theme.Muted : null)], width, symbols));
+                    lines.Add(Line([new(status, StatusColor(row.Port))], width, symbols));
+                }
+                else
+                {
+                    lines.Add(compact
+                        ? CompactPortLine(row, container, now, width, symbols)
+                        : Columns(container, row.Local, row.Remote, StatusText(row.Port, now, symbols, statusWidth),
+                            row.Container == "-" ? theme.Muted : null, StatusColor(row.Port)));
+                }
+                if (row.ShowRemote)
+                    lines.Add(WrappedText(row.Remote, theme.Muted));
                 if (row.Detail is { } detail)
                     lines.Add(Line([new($"{symbols.FailureDetail} {detail}", theme.Error)], width, symbols));
             }
@@ -217,11 +265,13 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
     private Markup CompactPortLine(PortRow row, string name, DateTimeOffset now, int width, Symbols symbols)
     {
         var port = row.Port;
-        var local = (width >= MinimumPortTableWidth ? row.Local : port.LocalPort.ToString(CultureInfo.InvariantCulture)) + " ";
+        var local = (row.Pair ?? (width >= MinimumPortTableWidth ? row.Local : port.LocalPort.ToString(CultureInfo.InvariantCulture))) + " ";
         var available = width - local.Length;
-        // Reserve a short name prefix and use a shorter state or countdown if the full label would crowd it out.
-        var nameReserve = name.Length == 0 ? 0 : 1 + Math.Min(4, CellWidth(name));
-        var status = StatusText(port, now, symbols, available - nameReserve);
+        // With a port pair, prioritize the state over the name if only the short summary fits.
+        var nameReserve = row.Pair is not null || name.Length == 0 ? 0 : 1 + Math.Min(4, CellWidth(name));
+        var status = StatusText(port, now, symbols, available - nameReserve, preferMarkedRetry: row.Pair is not null, squeezeRetry: row.Pair is not null);
+        if (row.Pair is not null && port.State == PortState.Open && CellWidth(status) > available)
+            status = "open";
         var remaining = available - CellWidth(status);
         if (name.Length > 0)
         {
@@ -255,7 +305,7 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
         return text + new string(' ', width - CellWidth(text) + ColumnGap);
     }
 
-    private static string StatusText(PortStatus port, DateTimeOffset now, Symbols symbols, int width = int.MaxValue)
+    private static string StatusText(PortStatus port, DateTimeOffset now, Symbols symbols, int width = int.MaxValue, bool preferMarkedRetry = false, bool squeezeRetry = false)
     {
         if (port.State == PortState.Open)
             return $"{symbols.Ok} open";
@@ -265,10 +315,14 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
 
         var seconds = Math.Max(0, (int)Math.Ceiling((retryAt - now).TotalSeconds));
         if (seconds == 0)
-            return FitStatus($"{symbols.Failed} retrying", "retry");
+        {
+            var retrying = $"{symbols.Failed} retrying";
+            return FitStatus(retrying, squeezeRetry ? symbols.Failed + "due" : preferMarkedRetry ? retrying : "retry");
+        }
 
         var countdown = seconds.ToString(CultureInfo.InvariantCulture) + "s";
-        return FitStatus($"{symbols.Failed} retry in {countdown}", $"{symbols.Failed} {countdown}");
+        var status = FitStatus($"{symbols.Failed} retry in {countdown}", $"{symbols.Failed} {countdown}");
+        return squeezeRetry && CellWidth(status) > width ? symbols.Failed + countdown : status;
 
         string FitStatus(string full, string compact) => CellWidth(full) <= width ? full : compact;
     }
@@ -289,7 +343,6 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
         var lines = log.Skip(Math.Max(0, log.Count - height)).Select(line => LogRow(line, width, symbols)).ToList();
         if (lines.Count == 0)
             lines.Add(Line([new("No messages yet.", theme.Muted)], width, symbols));
-
         return Panel(new Rows(lines), " Log ", theme.LogBorder);
     }
 
@@ -366,8 +419,8 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
             var cells = CellWidth(text.Substring(end, length));
             if (cells > remaining)
                 break;
-            end += length;
             remaining -= cells;
+            end += length;
         }
 
         var before = width;
@@ -395,7 +448,7 @@ internal sealed class DashboardView(DashboardTheme theme, int width)
 
     private readonly record struct Part(string Text, Color? Color = null, bool Flexible = false);
 
-    private sealed record PortRow(PortStatus Port, string Container, string Local, string Remote, string? Detail);
+    private sealed record PortRow(PortStatus Port, string Container, string Local, string Remote, bool ShowRemote, string? Pair, string? StackedStatus, string? Detail);
 
     private sealed record Symbols(string Ok, string Failed, string FailureDetail, string Ellipsis);
 }

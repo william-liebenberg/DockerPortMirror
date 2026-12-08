@@ -344,6 +344,7 @@ Options:
   --ssh-target <target>  SSH host alias, user@host or ssh://user@host:port. Default: derived from the context's ssh:// endpoint.
   --bind <address>       Local bind address. Default: 127.0.0.1.
   --poll <seconds>       Docker polling interval in seconds. Default: 2.
+  --map <remote:local>   Mirror a published remote host port on a different local port. Repeat for each mapping.
   -v, --verbose          Show SSH and Docker diagnostics, and stack traces of unexpected errors.
   --no-dashboard         Print one line per event instead of the live dashboard. Automatic when output is redirected.
   --config <path>        Configuration file (JSON). Default: config.json in the user configuration folder, when it exists.
@@ -361,10 +362,25 @@ Options:
 - `--ssh-target` is useful when the context uses a different name than your `~/.ssh/config` alias, or when the
   endpoint is not `ssh://` but the host is reachable through SSH.
 
+### Use a different local port
+
+```shell
+dockerportmirror --map 5432:15432 --map 8080:18080
+```
+
+The left side is the published **host** port on the remote machine, not the container's internal port. For example,
+`-p 8080:80` publishes host port `8080`. With the mappings above, clients must connect to `localhost:15432` for the
+remote port `5432` and `localhost:18080` for `8080`. Other published ports keep their original local ports.
+A mapping only takes effect while its remote host port is published.
+
+Use decimal port numbers from 1 to 65535, without leading zeros, signs, or whitespace. Specify each remote port
+at most once on the command line. Explicit mappings must use distinct local ports; mapping a port to itself is allowed.
+
 ## Configuration
 
 Options can also come from a JSON file and from environment variables. Command-line options win over
-environment variables, which win over the file.
+environment variables, which win over the file. Mappings merge **per remote host port**: an override for one port
+leaves mappings for other ports in effect.
 
 | Setting | JSON key | Environment variable |
 | --- | --- | --- |
@@ -372,6 +388,7 @@ environment variables, which win over the file.
 | SSH target | `SshTarget` | `DOCKERPORTMIRROR_SSHTARGET` |
 | Bind address | `BindAddress` | `DOCKERPORTMIRROR_BINDADDRESS` |
 | Poll interval (seconds) | `PollSeconds` | `DOCKERPORTMIRROR_POLLSECONDS` |
+| Remote-to-local port mappings | `Maps` | `DOCKERPORTMIRROR_MAPS__<remote>` |
 | Verbose output | `Verbose` | `DOCKERPORTMIRROR_VERBOSE` |
 | Plain output instead of the dashboard | `NoDashboard` | `DOCKERPORTMIRROR_NODASHBOARD` |
 
@@ -387,6 +404,7 @@ settings at the root of the file still apply. `default` is reserved for those fl
 {
   "Context": "remote",
   "PollSeconds": 5,
+  "Maps": { "5432": "25432", "8080": "18080" },
   "NoDashboard": false,
   "Profiles": {
     "office": {
@@ -410,9 +428,12 @@ dockerportmirror --profile default
 
 Profile names are case-insensitive and cannot be blank or contain `:`. An unknown name is an error. Only one profile
 is active per run. A named profile supplies `Context`, `SshTarget`, `BindAddress`, and `PollSeconds`; anything omitted
-uses the built-in defaults, not the flat settings. `Verbose` and `NoDashboard` stay at the root and apply to any
+uses the built-in defaults, not the flat settings. `Maps`, `Verbose`, and `NoDashboard` stay at the root and apply to any
 profile. The root-level environment variables in the table override the file settings, then explicit CLI options take
 precedence over both.
+
+Set `DOCKERPORTMIRROR_MAPS__5432=15432` to override the file's `5432` entry without changing `8080:18080`.
+Passing `--map 5432:35432` then overrides both the environment and the file for port `5432`.
 
 ## Dashboard theme
 
@@ -466,8 +487,9 @@ support, and plain event output is unchanged.
 
 - Every poll runs `docker --context <context> ps --format "{{.Names}}\t{{.Ports}}"` and reads the published TCP
   ports and their container, including port ranges and IPv4/IPv6 bindings.
-- For each port it starts `ssh -N -L <bind>:<port>:<address>:<port> <target>`, where `<address>` is `127.0.0.1`
-  when Docker publishes on all interfaces, or the specific address the container is published on.
+- For each port it starts `ssh -N -L <bind>:<local-port>:<address>:<remote-port> <target>`. The remote port is the
+  published host port; the local port matches it unless mapped. The address is `127.0.0.1` when Docker publishes on
+  all interfaces, or the specific address the container is published on.
 - Tunnels are closed when their port disappears, and restarted when SSH exits.
 - When the tool stops, every `ssh` process is stopped. On Windows the `ssh` processes are also tied to the tool
   with a Job Object, so they stop even if the tool is killed or its console window is closed.
@@ -480,13 +502,15 @@ support, and plain event output is unchanged.
 | `OpenSSH could not resolve SSH target` | `ssh -G <target>` must succeed; check `~/.ssh/config`. |
 | Tunnels fail with `Permission denied (publickey)` | `ssh -o BatchMode=yes <target> true` must succeed without a prompt; load your key with `ssh-add`. |
 | `Unable to query Docker context` | `docker --context <name> ps` must work on its own. |
-| `! localhost:<port> failed: … Address already in use` (`Permission denied` on Windows) | Another program uses the port locally. Find it with `Get-NetTCPConnection -LocalPort <port> -State Listen` (Windows) or `lsof -iTCP:<port> -sTCP:LISTEN` (Linux, macOS). |
+| `! localhost:<port> failed: … Address already in use` (`Permission denied` on Windows) | Check the local port with `Get-NetTCPConnection -LocalPort <port> -State Listen` (Windows) or `lsof -iTCP:<port> -sTCP:LISTEN` (Linux, macOS). Choose a free local port with `--map <remote>:<local>` and update your clients to connect to it. |
 | Anything else | Run with `--verbose` to see every `docker` and `ssh` command and SSH's own diagnostics. |
 
 ## Limitations
 
 - TCP only: UDP ports are not mirrored.
-- The local port is always the published port; two remote containers cannot be mirrored to the same local port.
+- Local ports are not chosen automatically. A mapped port can still conflict with another local listener or an
+  unmapped published port. Both forwards are attempted in the latter case, with no guaranteed winner; bind failures
+  are reported and retried with backoff.
 - Ports below 1024 may need elevated rights on Linux and macOS.
 - Changes are seen by polling, so a new port appears after up to one poll interval.
 
